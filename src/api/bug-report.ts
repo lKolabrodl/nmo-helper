@@ -43,6 +43,9 @@ export interface IBugReportPayload {
 	readonly questionHtml: string;
 	/** Тексты всех вариантов ответа на странице НМО */
 	readonly variants: string[];
+	readonly questionType: 'single' | 'multi';
+	/** Индексы подсказанных расширением вариантов в текущем порядке, начиная с нуля. */
+	readonly suggestedIndexes: number[];
 	/** Версия расширения из manifest.json */
 	readonly extVersion: string;
 	/** `navigator.userAgent` — для повторения бага в том же браузере */

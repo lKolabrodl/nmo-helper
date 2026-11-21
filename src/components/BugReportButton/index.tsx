@@ -8,6 +8,7 @@ import {useBugReportContext} from '../../contexts/BugReportContext';
 import {useQuestionFinder} from '../../contexts/QuestionFinderContext';
 import {getQuestionHtml} from '../../utils';
 import {detectSource} from '../../utils/matching';
+import {answerCache, getAnswerIndexes} from '../../utils/answer-cache';
 import {canSubmitBugReport, computeFingerprint, submitBugReport} from '../../api/bug-report';
 import {checkVersion, isOutdated} from '../../api/version-check';
 import {IconBug, IconCheck, IconClose, IconWarn} from '../icons';
@@ -30,7 +31,7 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const {mode: panelMode} = usePanelUi();
 	const {ai: {provider: aiProvider}, autoSolve: {enabled: autoSolveEnabled}} = useSettings();
 	const reportContext = useBugReportContext();
-	const {rawTopic, question, variants} = useQuestionFinder();
+	const {topic, rawTopic, question, variants, isSingle} = useQuestionFinder();
 
 	// state
 	const [sending, setSending] = useState<boolean>(false);
@@ -77,18 +78,21 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const canSubmit = status === null;
 
 	const _onSendForm = async () => {
-		if (!canSubmit) return;
+		if (!canSubmit || !question) return;
 		setSending(true);
 
+		const suggestion = answerCache.get(topic ?? '', question, variants);
 		const res = await submitBugReport({
 			mode: reportMode,
 			autoSolveEnabled,
 			url,
 			source,
 			topic: rawTopic ?? '',
-			question: question ?? '',
+			question,
 			questionHtml: getQuestionHtml() ?? '',
 			variants,
+			questionType: isSingle ? 'single' : 'multi',
+			suggestedIndexes: getAnswerIndexes(variants, suggestion?.answers ?? []),
 			extVersion: EXT_VERSION,
 			userAgent: navigator.userAgent,
 			message: message.trim(),
@@ -149,6 +153,8 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 					<div title={rawTopic || '—'}>• Тема: <span>{rawTopic || '—'}</span></div>
 					<div title={question}>• Вопрос: <span>{question}</span></div>
 					<div title={String(variants.length)}>• Вариантов: <span>{variants.length}</span></div>
+					<div>• Тип вопроса: <span>{isSingle ? 'один ответ' : 'несколько ответов'}</span></div>
+					<div>• Подсказки расширения на момент отправки</div>
 					<div title={formatReportMode(reportMode)}>• Таб: <span>{formatReportMode(reportMode)}</span></div>
 					<div title={autoSolveEnabled ? 'включён' : 'выключен'}>• Автоответ: <span>{autoSolveEnabled ? 'включён' : 'выключен'}</span></div>
 					<div title={source || '—'}>• Источник: <span>{source || '—'}</span></div>

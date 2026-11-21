@@ -86,7 +86,7 @@ export class AnswerCache {
 	 */
 	public set(topic: string, question: string, variants: string[], answers: string[]): ICachedAnswerModel {
 		const id = makeId(topic, question, variants);
-		const idx = computeIdx(variants, answers);
+		const idx = getAnswerIndexes(variants, answers);
 		const entry: ICachedAnswerModel = {id, answers: [...answers], idx: [...idx]};
 		this._cache.set(id, entry);
 		this._fresh.add(id);
@@ -157,7 +157,7 @@ function makeId(topic: string, question: string, variants: string[]): string {
  * @param answers Тексты правильных ответов.
  * @returns 0-индексированные позиции всех совпавших вариантов.
  */
-function computeIdx(variants: string[], answers: string[]): number[] {
+export function getAnswerIndexes(variants: string[], answers: string[]): number[] {
 	const normAnswers = new Set(answers.map(norm));
 	const idx: number[] = [];
 	variants.forEach((v, i) => {
