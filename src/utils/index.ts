@@ -27,6 +27,7 @@ export {
 	getTopicText,
 	getQuestionAnchor,
 	getQuestionText,
+	matchesDisplayedQuestion,
 	getQuestionHtml,
 	findVariantElements,
 	getVariantElements,

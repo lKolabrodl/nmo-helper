@@ -53,7 +53,7 @@ export const QuestionFinderProvider: React.FC<React.PropsWithChildren> = ({child
 		const _scan = () => {
 			const rawTopic = getTopicState() ?? getTopicText() ?? null;
 			const topic = cleanTopic(rawTopic);
-			const question = getQuestionState() ?? getQuestionText() ?? null;
+			const question = getQuestionText(getQuestionState());
 			const variants = getVariantsState() ?? getVariantTexts();
 			const isSingle = isSingleAnswerState() ?? isSingleAnswer();
 			const variantsKey = variants.join('\n');

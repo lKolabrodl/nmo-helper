@@ -1,4 +1,5 @@
 import { SELECTORS } from '../utils/constants';
+import {normalizeDashes} from '../utils/text';
 
 /** Ключ группы fallback-селекторов из {@link SELECTORS}. */
 export type SelectorKey = keyof typeof SELECTORS;
@@ -95,7 +96,7 @@ export function findCompletedQuizResults(root: ParentNode = document): HTMLEleme
 }
 
 /**
- * Корневой контейнер текущего вопроса (`#questionAnchor`).
+ * Корневой контейнер текущего вопроса (`#questionAnchor` или `lib-question`).
  *
  * Служит «якорем» для остальных геттеров — текст, варианты, тип вопроса
  * ищутся уже внутри него, чтобы не задеть старый вопрос при переходе вперёд.
@@ -112,12 +113,41 @@ export function getQuestionAnchor(): HTMLElement | null {
  * Именно этот текст уходит в поиск на сайтах-источниках и в AI-промпт.
  * HTML-разметка (жирное, списки) теряется — это ок, парсеры и AI с ней не работают.
  *
- * @returns Текст вопроса или `null`, если нет активного вопроса / не нашёлся блок текста.
+ * @param stateText Текст из State, если доступен. Восстанавливаем потерянное сравнение по DOM.
+ * @returns Текст текущего вопроса или `null`, если он ещё не определён.
  */
-export function getQuestionText(): string | null {
+export function getQuestionText(stateText: string | null = null): string | null {
 	const anchor = getQuestionAnchor();
-	if (!anchor) return null;
-	return queryFirst('questionText', anchor)?.textContent?.trim() ?? null;
+	const title = anchor && queryFirst('questionText', anchor);
+	const displayed = title?.textContent?.trim() ?? null;
+	if (!stateText || !title || !displayed) return stateText ?? displayed;
+	if (stateText === displayed || !displayed.includes('<')) return stateText;
+
+	// В stringContent портала знак «<» перед числом иногда исчезает вместе
+	// с текстом вплоть до конца следующего HTML-тега, например <sup>.
+	const stripped = title.innerHTML.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+		.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&');
+	return normalizeDashes(stripped) === normalizeDashes(stateText) ? displayed : stateText;
+}
+
+/** Сверяет вопрос перед подсветкой и автокликом, учитывая запись степени в State. */
+export function matchesDisplayedQuestion(question: string): boolean {
+	const anchor = getQuestionAnchor();
+	const title = anchor && queryFirst('questionText', anchor);
+	if (!title) return true;
+	if (normalizeDashes(title.textContent ?? '') === normalizeDashes(question)) return true;
+
+	if (!title.querySelector('sup')) return false;
+	const copy = title.cloneNode(true) as HTMLElement;
+	for (const sup of copy.querySelectorAll('sup')) {
+		const digits = sup.textContent?.trim() ?? '';
+		if (!/^\d+$/.test(digits)) return false;
+		sup.replaceWith(`^${digits}`);
+	}
+	const stateText = question.replace(/<sup>(\d+)<\/sup>/gi, '^$1')
+		.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, digits => `^${digits.normalize('NFKC')}`)
+		.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+	return normalizeDashes(copy.textContent ?? '') === normalizeDashes(stateText);
 }
 
 /**
