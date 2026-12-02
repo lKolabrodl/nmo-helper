@@ -50,6 +50,8 @@ export interface IBugReportPayload {
 	readonly extVersion: string;
 	/** `navigator.userAgent` — для повторения бага в том же браузере */
 	readonly userAgent: string;
+	/** Симптом, выбранный пользователем в форме отчёта. */
+	readonly symptom: string;
 	/** Свободный текст от пользователя (необязательно). Лимит на сервере — 2000 символов. */
 	readonly message?: string;
 }

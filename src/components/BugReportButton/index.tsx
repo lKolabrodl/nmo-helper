@@ -16,6 +16,7 @@ import {formatUrlForDisplay} from '../SectionSites/utils';
 import {formatReportMode, gateStatus, getBrowserInfo, resolveBugReportContext, resultStatus} from './utils';
 
 const EXT_VERSION = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '';
+const SYMPTOMS = ['Долго ищет', 'Нет подсказки', 'Неверный ответ', 'Не нажимает «Далее»', 'Другое'];
 
 interface IBugReportButtonProps {
 	/** Контролируемый режим: открыт ли диалог. Если undefined — компонент управляет сам через свой trigger-pill */
@@ -37,6 +38,7 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const [sending, setSending] = useState<boolean>(false);
 	const [status, setStatus] = useState<BugReportStatus | null>(null);
 	const [message, setMessage] = useState<string>('');
+	const [symptom, setSymptom] = useState<string>('');
 	const [openLocal, setOpenLocal] = useState<boolean>(false);
 
 	const {mode: reportMode, url} = resolveBugReportContext(reportContext, panelMode, aiProvider);
@@ -78,7 +80,7 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const canSubmit = status === null;
 
 	const _onSendForm = async () => {
-		if (!canSubmit || !question) return;
+		if (!canSubmit || !question || !symptom || sending) return;
 		setSending(true);
 
 		const suggestion = answerCache.get(topic ?? '', question, variants);
@@ -95,10 +97,12 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 			suggestedIndexes: getAnswerIndexes(variants, suggestion?.answers ?? []),
 			extVersion: EXT_VERSION,
 			userAgent: navigator.userAgent,
+			symptom,
 			message: message.trim(),
 		});
 
 		setSending(false);
+		if (res.ok) setSymptom('');
 		setStatus(resultStatus(res));
 	};
 
@@ -140,12 +144,21 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 				</button>
 			</div>
 
+			<label className="nmo-bug-symptom">
+				Что пошло не так?
+				<select value={symptom} required disabled={!!status || sending}
+					onChange={e => setSymptom(e.target.value)}>
+					<option value="" disabled>Выберите вариант</option>
+					{SYMPTOMS.map(label => <option key={label} value={label}>{label}</option>)}
+				</select>
+			</label>
+
 			<textarea className="nmo-bug-textarea"
 				rows={2}
 				value={message}
 				onChange={e => setMessage(e.target.value)}
 				disabled={!!status || sending}
-				placeholder="Что пошло не так? (необязательно)"/>
+				placeholder="Комментарий (необязательно)"/>
 
 			<div className="nmo-bug-preview">
 				<div className="nmo-bug-preview-title">Будет отправлено на сервер:</div>
@@ -179,7 +192,7 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 					Отмена
 				</button>
 
-				<button type="button" className="nmo-btn nmo-btn-warning nmo-bug-btn-send" disabled={!canSubmit || sending}	onClick={_onSendForm}>
+				<button type="button" className="nmo-btn nmo-btn-warning nmo-bug-btn-send" disabled={!canSubmit || sending || !symptom}	onClick={_onSendForm}>
 					{sending ? 'Отправка…' : 'Отправить'}
 				</button>
 

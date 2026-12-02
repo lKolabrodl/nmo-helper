@@ -25,19 +25,23 @@ it('читает подсказку при отправке и передаёт 
 	const {rerender} = render(<BugReportButton isOpen/>);
 	answerCache.set(current.topic, current.question, ['В', 'А', 'Б'], ['В', 'Б']);
 	expect(lookup).not.toHaveBeenCalled();
+	expect(screen.getByRole('button', {name: 'Отправить'})).toBeDisabled();
+	fireEvent.change(screen.getByRole('combobox', {name: 'Что пошло не так?'}), {target: {value: 'Нет подсказки'}});
 	await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Отправить'})));
 	expect(lookup).toHaveBeenCalledTimes(1);
 	expect(submitBugReport).toHaveBeenCalledWith(expect.objectContaining({
-		questionType: 'multi', suggestedIndexes: [1, 2], variants: current.variants,
+		questionType: 'multi', suggestedIndexes: [1, 2], variants: current.variants, symptom: 'Нет подсказки', message: '',
 	}));
 
 	current.question = 'Другой вопрос';
 	current.isSingle = true;
 	rerender(<BugReportButton key="next" isOpen/>);
 	expect(lookup).toHaveBeenCalledTimes(1);
+	fireEvent.change(screen.getByRole('combobox', {name: 'Что пошло не так?'}), {target: {value: 'Другое'}});
+	fireEvent.change(screen.getByRole('textbox'), {target: {value: 'Мой комментарий'}});
 	await act(async () => fireEvent.click(screen.getByRole('button', {name: 'Отправить'})));
 	expect(submitBugReport).toHaveBeenLastCalledWith(expect.objectContaining({
-		question: current.question, questionType: 'single', suggestedIndexes: [],
+		question: current.question, questionType: 'single', suggestedIndexes: [], symptom: 'Другое', message: 'Мой комментарий',
 	}));
 	lookup.mockRestore();
 });

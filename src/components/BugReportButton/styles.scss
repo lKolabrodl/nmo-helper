@@ -65,6 +65,14 @@
   }
 }
 
+.nmo-bug-symptom {
+  display: grid;
+  gap: 4px;
+  color: $warning-text;
+  font-size: $fs-md;
+}
+
+.nmo-bug-symptom select,
 .nmo-bug-textarea {
   width: 100%;
   background: $bg-input;
