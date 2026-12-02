@@ -4,7 +4,7 @@ import {usePanelStatus} from '../../../../contexts/PanelStatusContext';
 import {Status} from '../../../../types';
 import {StatusTitle} from '../../../../utils/constants';
 import AIProxyFreeLoader from '../../../Loader/AIProxyFreeLoader';
-import {IconBolt, IconPlay} from '../../../icons';
+import {IconBolt, IconPlay, IconWarn} from '../../../icons';
 import InlineToast from '../../../ui/InlineToast';
 import ThinkingStrip from '../../../ui/ThinkingStrip';
 import {statusToToast} from '../../utils';
@@ -57,10 +57,12 @@ const FreeAi: React.FC<IFreeAiProps> = ({onBusyChange}) => {
 				</div>
 
 				<div className="nmo-ai-free-note">
-					Бесплатные модели менее точны. При нагрузке ответ может занять несколько минут.
+					<IconWarn size={13}/>
+					<span>Бесплатные модели менее точны. При нагрузке <u>ответ может занять несколько минут</u>.</span>
 				</div>
 				<div className="nmo-ai-free-note">
-					Тема, вопрос и варианты передаются AI-сервисам. Некоторые провайдеры могут использовать их для обучения.
+					<IconWarn size={13}/>
+					<span>Тема, вопрос и варианты передаются AI-сервисам. Некоторые провайдеры могут использовать их для обучения.</span>
 				</div>
 			</div>
 
