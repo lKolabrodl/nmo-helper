@@ -137,17 +137,24 @@ export function matchesDisplayedQuestion(question: string): boolean {
 	if (!title) return true;
 	if (normalizeDashes(title.textContent ?? '') === normalizeDashes(question)) return true;
 
-	if (!title.querySelector('sup')) return false;
-	const copy = title.cloneNode(true) as HTMLElement;
-	for (const sup of copy.querySelectorAll('sup')) {
-		const digits = sup.textContent?.trim() ?? '';
-		if (!/^\d+$/.test(digits)) return false;
-		sup.replaceWith(`^${digits}`);
-	}
+	const formula = textWithExponents(title);
+	if (formula === null) return false;
 	const stateText = question.replace(/<sup>(\d+)<\/sup>/gi, '^$1')
 		.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, digits => `^${digits.normalize('NFKC')}`)
 		.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-	return normalizeDashes(copy.textContent ?? '') === normalizeDashes(stateText);
+	return normalizeDashes(formula) === normalizeDashes(stateText);
+}
+
+/** Сохраняет числовую степень при чтении подписи как обычного текста. */
+function textWithExponents(element: HTMLElement): string | null {
+	if (!element.querySelector('sup')) return null;
+	const copy = element.cloneNode(true) as HTMLElement;
+	for (const sup of copy.querySelectorAll('sup')) {
+		const digits = sup.textContent?.trim() ?? '';
+		if (!/^\d+$/.test(digits)) return null;
+		sup.replaceWith(`^${digits}`);
+	}
+	return copy.textContent?.trim() ?? null;
 }
 
 /**
@@ -200,6 +207,7 @@ export function findVariantElements(variants: readonly string[]): (HTMLElement |
 
 	const keys = variants.map(normalizeVariantText);
 	const wanted = new Set(keys.filter(Boolean));
+	const flatFormulaKeys = new Set(keys.filter(key => /\^\d/.test(key)).map(key => key.replace(/\^(\d+)/g, '$1')));
 	const candidates = new Map<string, HTMLElement[]>();
 
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
@@ -214,7 +222,11 @@ export function findVariantElements(variants: readonly string[]): (HTMLElement |
 	while ((node = walker.nextNode())) {
 		if (!(node instanceof HTMLElement)) continue;
 		const element = node;
-		const text = normalizeVariantText(element.innerText ?? element.textContent ?? '');
+		let text = normalizeVariantText(element.innerText ?? element.textContent ?? '');
+		if (flatFormulaKeys.size && flatFormulaKeys.has(normalizeVariantText(element.textContent ?? ''))) {
+			const formula = textWithExponents(element);
+			if (formula !== null) text = normalizeVariantText(formula);
+		}
 		if (!wanted.has(text)) continue;
 		const matches = candidates.get(text) ?? [];
 		// Обход идёт от родителя к детям: более глубокое совпадение заменяет предка.
@@ -265,10 +277,18 @@ function normalizeVariantText(text: string): string {
  * Это критично: AI возвращает индексы, которые потом мапятся обратно на DOM
  * через {@link getVariantElements} в том же порядке.
  *
- * @returns Массив текстов вариантов в порядке отображения.
+ * При совпадении вопроса берём формулы с экрана: stringContent портала
+ * может обрезать оба варианта «<15…» и «<10…» до одинакового «9/л».
  */
-export function getVariantTexts(): string[] {
-	return getVariantElements().map(el => el.innerText.trim());
+export function getVariantTexts(stateVariants: string[] | null = null, question: string | null = null): string[] {
+	const elements = getVariantElements();
+	if (stateVariants) {
+		if (elements.length !== stateVariants.length || !question || !getQuestionText()
+			|| !matchesDisplayedQuestion(question)) return stateVariants;
+		const hasFormula = elements.some(el => el.querySelector('sup') || /[<>≤≥]/.test(el.textContent ?? ''));
+		if (!hasFormula || elements.some(el => !el.textContent?.trim())) return stateVariants;
+	}
+	return elements.map(el => textWithExponents(el) ?? el.innerText.trim());
 }
 
 /**

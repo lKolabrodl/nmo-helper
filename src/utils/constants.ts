@@ -39,7 +39,7 @@ export const SELECTORS = {
 	/** Заголовок темы теста: специфичные классы раньше общей карточки Material. */
 	topic: ['.mat-card-title-quiz-custom', '.v-label.v-label-h2', '.mat-mdc-card-title'],
 	/** Контейнер текущего вопроса */
-	questionAnchor: ['#questionAnchor', 'lib-question'],
+	questionAnchor: ['#questionAnchor', 'lib-question', '.question:has(.question-title-text)'],
 	/** Текст вопроса (внутри questionAnchor) */
 	questionText: ['.question-title-text'],
 	/** Варианты ответов (внутри questionAnchor) */

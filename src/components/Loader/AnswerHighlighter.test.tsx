@@ -116,6 +116,24 @@ describe('AnswerHighlighter', () => {
 		}
 	);
 
+	it('различает варианты с потерянным знаком сравнения и степенью в State', () => {
+		const formulas = ['&lt;15', '≥10', '≥15', '&lt;10'];
+		document.body.innerHTML = `<div class="question"><div class="question-title-text">Порог</div>
+			${formulas.map((sign, i) => `<mat-radio-button><label class="mdc-form-field">
+				<input type="radio"><span class="mdc-label"><span class="question-inner-html-text" id="v${i}">${sign}&#x20;× 10<sup>9</sup>/л</span></span>
+			</label></mat-radio-button>`).join('')}</div>`;
+		updateQuestion('Порог', ['9/л', '≥10 × 10⁹/л', '≥15 × 10<sup>9</sup>/л', '9/л']);
+		const variants = ['<15 × 10^9/л', '≥10 × 10^9/л', '≥15 × 10^9/л', '<10 × 10^9/л'];
+		mountHighlighter();
+		for (const [index, answer] of variants.entries()) {
+			mocks.get.mockReturnValue({id: 'cached', answers: [answer]});
+			tick();
+			expect(mocks.get).toHaveBeenCalledWith('Тема из контекста', 'Порог', variants);
+			expectHighlighted(`v${index}`);
+			expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
+		}
+	});
+
 	it('сопоставляет ответы с текущими вариантами, когда сохранённые индексы устарели', () => {
 		document.body.innerHTML = '<div id="questionAnchor"><p id="a">A</p><p id="b">B</p></div>';
 		mocks.get.mockReturnValue({id: 'cached-answer', answers: [' b '], idx: [0]});
