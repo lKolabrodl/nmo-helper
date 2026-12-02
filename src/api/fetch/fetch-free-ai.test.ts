@@ -2,9 +2,9 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import chromeStoreManifest from '../../manifest.chrome-store.json';
 import type {IRequestResponse} from './fetch';
 import {
-	askFreeAI,
 	BLOCKRUN_AI_MODEL,
 	BLOCKRUN_AI_URL,
+	BLOCKRUN_ULTRA_MODEL,
 	HORDE_AI_URL,
 	HORDE_ANONYMOUS_KEY,
 	HORDE_MODELS_URL,
@@ -21,17 +21,35 @@ import {
 	selectHordeModel,
 } from './fetch-free-ai';
 
-type SendMessageFn = (msg: unknown, cb: (res: unknown) => void) => void;
+type SendMessageFn = (msg: {action: string; requestId?: string}, cb: (res: unknown) => void) => void;
 
 const sendMessage = vi.fn();
-const directRouteUrls = [OVH_OPENAI_URL, OVH_OPENAI_URL, JARVIS_AI_URL, BLOCKRUN_AI_URL, OVH_AI_URL, KILO_AI_URL];
+const cancelFetch = vi.fn();
+const directRouteUrls = [OVH_OPENAI_URL, OVH_OPENAI_URL, JARVIS_AI_URL, BLOCKRUN_AI_URL, BLOCKRUN_AI_URL, OVH_AI_URL, KILO_AI_URL];
+let askFreeAI: typeof import('./fetch-free-ai').askFreeAI;
 
-beforeEach(() => {
+beforeEach(async () => {
+	vi.resetModules();
+	({askFreeAI} = await import('./fetch-free-ai'));
 	sendMessage.mockReset();
-	(chrome.runtime as unknown as {sendMessage: SendMessageFn}).sendMessage = sendMessage as unknown as SendMessageFn;
+	cancelFetch.mockClear();
+	(chrome.runtime as unknown as {sendMessage: SendMessageFn}).sendMessage = (message, cb) => {
+		if (message.action === 'cancelFetch') {
+			cancelFetch(message.requestId);
+			cb(null);
+		} else sendMessage(message, cb);
+	};
 });
 
 describe('selectHordeModel', () => {
+	it('читает x_horde.workers, включая ноль у отключённой модели', () => {
+		expect(selectHordeModel({data: [
+			{id: 'offline-instruct', x_horde: {workers: 0}, worker_threads: 10},
+			{id: 'online-instruct', x_horde: {workers: 2, queued: 128}},
+			{id: 'legacy-instruct', worker_threads: 1},
+		]})).toBe('online-instruct');
+	});
+
 	it('предпочитает известную instruct-модель с большим числом worker-потоков', () => {
 		const payload = {
 			data: [
@@ -79,6 +97,7 @@ describe('resolveFreeAiRequest', () => {
 	it.each([
 		{service: 'jarvis', endpoint: JARVIS_AI_URL, model: JARVIS_AI_MODEL},
 		{service: 'blockrun', endpoint: BLOCKRUN_AI_URL, model: BLOCKRUN_AI_MODEL},
+		{service: 'blockrun-ultra', endpoint: BLOCKRUN_AI_URL, model: BLOCKRUN_ULTRA_MODEL},
 	] as const)('$service использует бесплатный маршрут без ключа с ограничением времени', async ({service, endpoint, model}) => {
 		expect(chromeStoreManifest.host_permissions).toContain(`${new URL(endpoint).origin}/*`);
 		expect(await resolveFreeAiRequest(service)).toEqual({
@@ -145,7 +164,7 @@ describe('resolveFreeAiRequest', () => {
 			requestOptions: {
 				timeoutMs: 125_000,
 				maxTokens: 32,
-				extraBody: {temperature: 0, timeout: 120},
+				extraBody: {temperature: 0},
 			},
 		});
 	});
@@ -205,6 +224,33 @@ describe('askFreeAI automatic route', () => {
 		expect(JSON.parse(gptRequest.body as string)).toMatchObject({model: OVH_GPT_OSS_MODEL, max_tokens: 2048, temperature: 0, reasoning_effort: 'low'});
 	});
 
+	it.each([
+		{limited: OVH_QWEN_MODEL, next: OVH_GPT_OSS_MODEL},
+		{limited: OVH_GPT_OSS_MODEL, next: JARVIS_AI_MODEL},
+		{limited: OVH_AI_MODEL, next: KILO_AI_MODEL},
+	])('после 429 на минуту пропускает только $limited', async ({limited, next}) => {
+		const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+		let limitedCalls = 0;
+		const routes: string[] = [];
+		sendMessage.mockImplementation((message, cb) => {
+			const {model} = JSON.parse(message.body);
+			routes.push(model);
+			if (model === limited && ++limitedCalls === 1) return cb({error: false, status: 429, text: ''});
+			if (model === limited || model === next) return cb({error: false, status: 200, text: JSON.stringify({choices: [{message: {content: '1'}}]})});
+			return cb({error: false, status: 503, text: ''});
+		});
+
+		await askFreeAI('Первый вопрос?', ['a', 'b'], true, '');
+		const firstRoutes = routes.splice(0);
+		expect(firstRoutes.slice(-2)).toEqual([limited, next]);
+		now.mockReturnValue(159_999);
+		await askFreeAI('Второй вопрос?', ['a', 'b'], true, '');
+		expect(routes.splice(0)).toEqual(firstRoutes.filter(model => model !== limited));
+		now.mockReturnValue(160_000);
+		await askFreeAI('Третий вопрос?', ['a', 'b'], true, '');
+		expect(routes).toEqual(firstRoutes.slice(0, -1));
+	});
+
 	it.each([null, 'не знаю', '99'])('пробует GPT-OSS, если Qwen не выбрал допустимый вариант (%s)', async content => {
 		sendMessage.mockImplementation((message: Record<string, unknown>, cb) => {
 			const model = JSON.parse(message.body as string).model;
@@ -220,10 +266,11 @@ describe('askFreeAI automatic route', () => {
 	it.each([
 		{source: 'JarvisClaw', endpoint: JARVIS_AI_URL, model: JARVIS_AI_MODEL, position: 2},
 		{source: 'BlockRun', endpoint: BLOCKRUN_AI_URL, model: BLOCKRUN_AI_MODEL, position: 3},
+		{source: 'BlockRun', endpoint: BLOCKRUN_AI_URL, model: BLOCKRUN_ULTRA_MODEL, position: 4},
 	])('использует $source без Authorization, сохраняя вопрос и несколько правильных вариантов', async ({source, endpoint, model, position}) => {
 		const answer = JSON.stringify({choices: [{message: {content: '1,3', reasoning: 'Сравниваю 1, 2 и 3.'}}]});
 		sendMessage.mockImplementation((message: Record<string, unknown>, cb) => {
-			return cb(message.url === endpoint
+			return cb(message.url === endpoint && JSON.parse(message.body as string).model === model
 				? {error: false, status: 200, text: answer}
 				: {error: false, status: 429, text: ''});
 		});
@@ -266,9 +313,8 @@ describe('askFreeAI automatic route', () => {
 
 		await expect(askFreeAI('Вопрос?', ['a', 'b'], true, ''))
 			.resolves.toEqual({correctIndexes: [1], source: 'OVH'});
-		expect(sendMessage).toHaveBeenCalledTimes(5);
 		expect(sendMessage.mock.calls.map(([message]) => JSON.parse(message.body as string).model))
-			.toEqual([OVH_QWEN_MODEL, OVH_GPT_OSS_MODEL, JARVIS_AI_MODEL, BLOCKRUN_AI_MODEL, OVH_AI_MODEL]);
+			.toEqual([OVH_QWEN_MODEL, OVH_GPT_OSS_MODEL, JARVIS_AI_MODEL, BLOCKRUN_AI_MODEL, BLOCKRUN_ULTRA_MODEL, OVH_AI_MODEL]);
 	});
 
 	it('после лимита предыдущих сервисов отправляет тот же вопрос в Kilo без ключа', async () => {
@@ -282,7 +328,7 @@ describe('askFreeAI automatic route', () => {
 			.resolves.toEqual({correctIndexes: [0, 2], source: 'Kilo'});
 		expect(sendMessage.mock.calls.map(([message]) => message.url))
 			.toEqual(directRouteUrls);
-		const kiloRequest = sendMessage.mock.calls[5][0] as Record<string, unknown>;
+		const kiloRequest = sendMessage.mock.lastCall![0] as Record<string, unknown>;
 		expect(kiloRequest).toMatchObject({method: 'POST', timeoutMs: 30_000});
 		expect(kiloRequest.headers).toEqual({'Content-Type': 'application/json'});
 		const body = JSON.parse(kiloRequest.body as string);
@@ -299,7 +345,7 @@ describe('askFreeAI automatic route', () => {
 	])('после сбоя Kilo ($status) сам выбирает модель Horde и повторяет вопрос', async failure => {
 		const models = JSON.stringify({
 			data: [
-				{id: 'horde/auto', base_model: 'mistral-instruct', known_to_horde: true, worker_threads: 6, size: 24},
+				{id: 'horde/auto', x_horde: {workers: 6}},
 			],
 		});
 		const answer = JSON.stringify({choices: [{message: {content: '1,3'}}]});
@@ -312,15 +358,17 @@ describe('askFreeAI automatic route', () => {
 		});
 
 		const result = await askFreeAI('Вопрос?', ['a', 'b', 'c'], false, 'Тема');
-		const hordeRequest = sendMessage.mock.calls[7][0] as Record<string, unknown>;
+		const hordeRequest = sendMessage.mock.lastCall![0] as Record<string, unknown>;
 
 		expect(result).toEqual({correctIndexes: [0, 2], source: 'AI Horde'});
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 		expect(sendMessage.mock.calls.map(([message]) => message.url))
 			.toEqual([...directRouteUrls, HORDE_MODELS_URL, HORDE_AI_URL]);
 		expect(hordeRequest.url).toBe(HORDE_AI_URL);
 		expect((hordeRequest.headers as Record<string, string>).Authorization).toBe(`Bearer ${HORDE_ANONYMOUS_KEY}`);
-		expect(JSON.parse(hordeRequest.body as string)).toMatchObject({model: 'horde/auto', timeout: 120});
+		const body = JSON.parse(hordeRequest.body as string);
+		expect(body.model).toBe('horde/auto');
+		expect(body).not.toHaveProperty('timeout');
 	});
 
 	it.each([null, 'не знаю', '99'])('переходит на Horde, если Kilo не выбрал допустимый вариант (%s)', async content => {
@@ -338,7 +386,7 @@ describe('askFreeAI automatic route', () => {
 
 		await expect(askFreeAI('Вопрос?', ['a', 'b'], true, ''))
 			.resolves.toEqual({correctIndexes: [0], source: 'AI Horde'});
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 	});
 
 	it('сохраняет ошибки обоих новых шлюзов и Kilo, если все сервисы недоступны', async () => {
@@ -350,14 +398,14 @@ describe('askFreeAI automatic route', () => {
 
 		await expect(askFreeAI('Вопрос?', ['a', 'b'], true, ''))
 			.rejects.toThrow(/JarvisClaw — .*; BlockRun — .*; OVH — .*; Kilo — .*; Horde — /);
-		expect(sendMessage).toHaveBeenCalledTimes(7);
-		expect(sendMessage.mock.calls[6][0].url).toBe(HORDE_MODELS_URL);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 1);
+		expect(sendMessage.mock.lastCall![0].url).toBe(HORDE_MODELS_URL);
 	});
 
 	it.each([
 		{name: 'JarvisClaw', endpoint: JARVIS_AI_URL, position: 2},
 		{name: 'BlockRun', endpoint: BLOCKRUN_AI_URL, position: 3},
-		{name: 'Kilo', endpoint: KILO_AI_URL, position: 5},
+		{name: 'Kilo', endpoint: KILO_AI_URL, position: 6},
 	])('после остановки во время запроса $name не обращается к следующим сервисам', async ({endpoint, position}) => {
 		let finishRequest!: (res: IRequestResponse) => void;
 		const requestStarted = new Promise<void>(resolve => {
@@ -373,6 +421,7 @@ describe('askFreeAI automatic route', () => {
 
 		await requestStarted;
 		controller.abort();
+		expect(cancelFetch).toHaveBeenCalledWith(sendMessage.mock.calls[position][0].requestId);
 		finishRequest({error: false, status: 429, text: ''});
 
 		expect(await outcome).toMatchObject({name: 'AbortError'});
@@ -436,9 +485,9 @@ describe('askFreeAI recovery', () => {
 
 		await vi.advanceTimersByTimeAsync(0);
 		expect(onRetry).toHaveBeenCalledWith({attempt: 2, maxAttempts: 3, delayMs: 3000, reason: 'ошибка 500'});
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 		await vi.advanceTimersByTimeAsync(2999);
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 		await vi.advanceTimersByTimeAsync(1);
 
 		expect(await outcome).toEqual({value: {correctIndexes: [1], source: 'AI Horde'}});
@@ -463,7 +512,7 @@ describe('askFreeAI recovery', () => {
 		await vi.advanceTimersByTimeAsync(3000);
 
 		expect(await outcome).toEqual({value: {correctIndexes: [1], source: 'AI Horde'}});
-		expect(sendMessage).toHaveBeenCalledTimes(10);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 4);
 	});
 
 	it('ограничивает постоянную ошибку сервера тремя попытками с паузами 3 и 6 секунд', async () => {
@@ -473,16 +522,16 @@ describe('askFreeAI recovery', () => {
 			.catch(error => error);
 
 		await vi.advanceTimersByTimeAsync(3000);
-		expect(sendMessage).toHaveBeenCalledTimes(10);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 4);
 		await vi.advanceTimersByTimeAsync(5999);
-		expect(sendMessage).toHaveBeenCalledTimes(10);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 4);
 		await vi.advanceTimersByTimeAsync(1);
 
 		expect(await outcome).toMatchObject({message: expect.stringContaining('Horde — ошибка 503')});
 		expect(onRetry.mock.calls.map(([retry]) => retry.delayMs)).toEqual([3000, 6000]);
-		expect(sendMessage).toHaveBeenCalledTimes(12);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 6);
 		await vi.advanceTimersByTimeAsync(60_000);
-		expect(sendMessage).toHaveBeenCalledTimes(12);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 6);
 	});
 
 	it('не повторяет запрос с неверным ключом', async () => {
@@ -492,7 +541,7 @@ describe('askFreeAI recovery', () => {
 		await expect(askFreeAI('Вопрос?', ['a', 'b'], true, '', {onRetry}))
 			.rejects.toThrow('Horde — неверный API-ключ');
 		await vi.advanceTimersByTimeAsync(60_000);
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 		expect(onRetry).not.toHaveBeenCalled();
 	});
 
@@ -515,7 +564,7 @@ describe('askFreeAI recovery', () => {
 
 		expect(await outcome).toEqual({value: {correctIndexes: [1], source: 'AI Horde'}});
 		expect(modelRequests).toBe(2);
-		expect(sendMessage).toHaveBeenCalledTimes(9);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 3);
 	});
 
 	it('отменяет отложенный повтор при остановке', async () => {
@@ -525,19 +574,19 @@ describe('askFreeAI recovery', () => {
 			.catch(error => error);
 
 		await vi.advanceTimersByTimeAsync(0);
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 		controller.abort();
 		expect(await outcome).toMatchObject({name: 'AbortError'});
 		expect(vi.getTimerCount()).toBe(0);
 		await vi.advanceTimersByTimeAsync(60_000);
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage).toHaveBeenCalledTimes(directRouteUrls.length + 2);
 	});
 
-	it('не повторяет ошибку запроса, завершившегося после отмены', async () => {
+	it.each([HORDE_MODELS_URL, HORDE_AI_URL])('прерывает зависший запрос Horde %s', async pendingUrl => {
 		let finishCompletion!: (res: IRequestResponse) => void;
 		sendMessage.mockImplementation((message: Record<string, unknown>, cb: (res: IRequestResponse) => void) => {
 			if (directRouteUrls.includes(message.url as string)) return cb({error: false, status: 429, text: ''});
-			if (message.url === HORDE_MODELS_URL) return cb({error: false, status: 200, text: models});
+			if (message.url !== pendingUrl) return cb({error: false, status: 200, text: models});
 			finishCompletion = cb;
 		});
 		const controller = new AbortController();
@@ -546,11 +595,14 @@ describe('askFreeAI recovery', () => {
 			.catch(error => error);
 
 		await vi.advanceTimersByTimeAsync(0);
+		const pending = sendMessage.mock.lastCall![0];
 		controller.abort();
-		finishCompletion({error: false, status: 500, text: ''});
 		expect(await outcome).toMatchObject({name: 'AbortError'});
+		expect(pending.url).toBe(pendingUrl);
+		expect(cancelFetch).toHaveBeenCalledWith(pending.requestId);
+		finishCompletion({error: false, status: 500, text: ''});
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(onRetry).not.toHaveBeenCalled();
-		expect(sendMessage).toHaveBeenCalledTimes(8);
+		expect(sendMessage.mock.lastCall![0]).toBe(pending);
 	});
 });

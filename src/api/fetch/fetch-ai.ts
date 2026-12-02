@@ -7,11 +7,12 @@ const responsesModels = new Set<string>();
 
 /** Необязательные параметры конкретного AI-провайдера. */
 export interface IAiRequestOptions {
+	readonly signal?: AbortSignal;
 	/** Клиентский таймаут background-fetch в миллисекундах. */
 	readonly timeoutMs?: number;
 	/** Лимит выходных токенов для OpenAI-совместимых endpoint'ов. */
 	readonly maxTokens?: number;
-	/** Дополнительные поля JSON-тела, например серверный timeout AI Horde. */
+	/** Дополнительные поля JSON-тела, например temperature или reasoning_effort. */
 	readonly extraBody?: Readonly<Record<string, unknown>>;
 }
 
@@ -138,6 +139,7 @@ export function buildRequest(apiKey: string, model: string, systemPrompt: string
 			headers,
 			body: JSON.stringify(body),
 			timeoutMs: requestOptions.timeoutMs,
+			signal: requestOptions.signal,
 		},
 	};
 }

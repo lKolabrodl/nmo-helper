@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {fetchSignedNmoRequest} from './api/nmo-auth';
+import {fetchViaBackground} from './api/fetch/fetch';
 
 vi.mock('./api/nmo-auth', () => ({fetchSignedNmoRequest: vi.fn()}));
 
@@ -42,6 +43,28 @@ function send(message: unknown): Promise<unknown> {
 }
 
 describe('background host permissions', () => {
+	it('при быстрых переходах отменяет два фоновых fetch и завершает третий', async () => {
+		Object.assign(chrome.runtime, {sendMessage: (message: unknown, respond: (response: unknown) => void) => onMessage(message, {frameId: 0}, respond)});
+		const signals: AbortSignal[] = [];
+		fetchMock.mockImplementation((_url, {signal}) => {
+			signals.push(signal);
+			if (signals.length === 3) return Promise.resolve(new Response('третий ответ'));
+			return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), {once: true}));
+		});
+		const controllers = [new AbortController(), new AbortController(), new AbortController()];
+		const requests = [];
+		for (const controller of controllers) {
+			const request = fetchViaBackground('https://api.example.com/chat', {signal: controller.signal, timeoutMs: 30_000});
+			requests.push(request);
+			await Promise.resolve(); // Фоновая проверка разрешения завершается перед fetch.
+			if (requests.length < 3) controller.abort();
+		}
+		expect(signals.map(signal => signal.aborted)).toEqual([true, true, false]);
+		expect(await Promise.all(requests)).toMatchObject([
+			{error: true}, {error: true}, {error: false, text: 'третий ответ'},
+		]);
+	});
+
 	it('вызывает браузерный запрос сразу, без асинхронной проверки перед ним', async () => {
 		const response = send({action: 'requestHostPermission', url: 'https://api.example.com/v1?key=secret'});
 

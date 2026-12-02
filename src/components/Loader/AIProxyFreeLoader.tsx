@@ -31,8 +31,13 @@ const AIProxyFreeLoader = ({active, onChange, onComplete}: IAIProxyFreeLoaderPro
 	onCompleteRef.current = onComplete;
 
 	useEffect(() => {
-		if (!active || !question || !variants.length) return;
+		if (!active) return;
+		if (!question || !variants.length) {
+			setStatus({title: StatusTitle.WAITING_QUESTION, status: Status.OK});
+			return;
+		}
 		if (answerCache.has(topic, question, variants)) {
+			setStatus({title: 'найдено в памяти', status: Status.OK});
 			onCompleteRef.current?.();
 			return;
 		}

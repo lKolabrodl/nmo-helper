@@ -23,6 +23,8 @@ export interface IRequestResponse {
 
 /** Параметры HTTP-запроса, передаваемые background service worker. */
 export interface IRequestOptions {
+	/** При отмене прерывает и сетевой запрос в background. */
+	readonly signal?: AbortSignal;
 	/** HTTP-метод. По умолчанию используется `GET`. */
 	readonly method?: string;
 	/** Заголовки запроса либо `null`, если заголовки не нужны. */
@@ -70,10 +72,22 @@ export function isProtectedNmoApiRequest(value: string): boolean {
  * @returns Промис, резолвящийся ответом от background. Никогда не реджектится.
  */
 export function fetchViaBackground(url: string, options: IRequestOptions = {}): Promise<IRequestResponse> {
+	const {signal} = options;
+	const cancelled = () => requestFailure('Запрос отменён');
+	if (signal?.aborted) return Promise.resolve(cancelled());
 	return new Promise(resolve => {
+		const requestId = signal ? crypto.randomUUID() : undefined;
+		const onAbort = () => {
+			resolve(cancelled());
+			try {
+				chrome.runtime.sendMessage({action: 'cancelFetch', requestId}, () => { getRuntimeErrorMessage(); });
+			} catch { /* Контекст расширения уже закрыт. */ }
+		};
 		try {
+			signal?.addEventListener('abort', onAbort, {once: true});
 			chrome.runtime.sendMessage({
 				action: 'fetch',
+				...(requestId && {requestId}),
 				url,
 				method: options.method || 'GET',
 				headers: options.headers || null,
@@ -81,6 +95,7 @@ export function fetchViaBackground(url: string, options: IRequestOptions = {}): 
 				credentials: options.credentials || null,
 				timeoutMs: options.timeoutMs || null,
 			}, (response: IRequestResponse | undefined) => {
+				signal?.removeEventListener('abort', onAbort);
 				const runtimeError = getRuntimeErrorMessage();
 				if (runtimeError) {
 					resolve(requestFailure(runtimeError));
@@ -90,6 +105,7 @@ export function fetchViaBackground(url: string, options: IRequestOptions = {}): 
 				resolve(response ?? requestFailure('Background did not return a response.'));
 			});
 		} catch (error) {
+			signal?.removeEventListener('abort', onAbort);
 			resolve(requestFailure(getErrorMessage(error)));
 		}
 	});
