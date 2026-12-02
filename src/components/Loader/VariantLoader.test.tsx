@@ -78,6 +78,31 @@ describe('VariantLoader', () => {
 		expect(mocks.searchThirdSource).toHaveBeenCalledWith('Диагностика');
 	});
 
+	it('оставляет только точные названия из всех баз, как только появляется совпадение', async () => {
+		const topic = 'Острый промиелоцитарный лейкоз (по утвержденным клиническим рекомендациям) - 2025';
+		const pediatric = topic.replace('лейкоз', 'лейкоз у детей');
+		const similar: ISearchResult = {source: 'second', title: pediatric, url: 'https://second.example/children'};
+		const older = {...similar, title: topic.replace('2025', '2024'), url: 'https://second.example/2024'};
+		const exact: ISearchResult = {source: 'first', title: `Ответы к тестам НМО: "${topic}"`, url: 'https://first.example/exact'};
+		const anotherExact: ISearchResult = {source: 'third', title: topic.replace(' - ', ' — '), url: 'https://third.example/exact'};
+		const other = {...exact, title: pediatric, url: 'https://first.example/children'};
+		let finishFirst!: (results: ISearchResult[]) => void;
+		let finishThird!: (results: ISearchResult[]) => void;
+		mocks.searchSecondarySource.mockResolvedValue([similar, older]);
+		mocks.searchFirstSource.mockReturnValue(new Promise<ISearchResult[]>(resolve => { finishFirst = resolve; }));
+		mocks.searchThirdSource.mockReturnValue(new Promise<ISearchResult[]>(resolve => { finishThird = resolve; }));
+		const onChange = vi.fn();
+
+		render(<VariantLoader text={topic} onChange={onChange}/>);
+		await waitFor(() => expect(onChange).toHaveBeenLastCalledWith({loading: true, firstLoading: false, error: null, data: [similar, older]}));
+
+		await act(async () => { finishFirst([other, exact]); });
+		expect(onChange).toHaveBeenLastCalledWith({loading: true, firstLoading: false, error: null, data: [exact]});
+
+		await act(async () => { finishThird([anotherExact]); });
+		expect(onChange).toHaveBeenLastCalledWith({loading: false, firstLoading: false, error: null, data: [exact, anotherExact]});
+	});
+
 	it('не теряет результаты остальных источников при единичной ошибке', async () => {
 		const result: ISearchResult = {
 			source: 'second',

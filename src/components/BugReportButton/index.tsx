@@ -8,6 +8,7 @@ import {useBugReportContext} from '../../contexts/BugReportContext';
 import {useQuestionFinder} from '../../contexts/QuestionFinderContext';
 import {getQuestionHtml} from '../../utils';
 import {detectSource} from '../../utils/matching';
+import {answerCache, getAnswerIndexes} from '../../utils/answer-cache';
 import {canSubmitBugReport, computeFingerprint, submitBugReport} from '../../api/bug-report';
 import {checkVersion, isOutdated} from '../../api/version-check';
 import {IconBug, IconCheck, IconClose, IconWarn} from '../icons';
@@ -15,6 +16,7 @@ import {formatUrlForDisplay} from '../SectionSites/utils';
 import {formatReportMode, gateStatus, getBrowserInfo, resolveBugReportContext, resultStatus} from './utils';
 
 const EXT_VERSION = (typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.()?.version) || '';
+const SYMPTOMS = ['Долго ищет', 'Нет подсказки', 'Неверный ответ', 'Не нажимает «Далее»', 'Другое'];
 
 interface IBugReportButtonProps {
 	/** Контролируемый режим: открыт ли диалог. Если undefined — компонент управляет сам через свой trigger-pill */
@@ -30,12 +32,13 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const {mode: panelMode} = usePanelUi();
 	const {ai: {provider: aiProvider}, autoSolve: {enabled: autoSolveEnabled}} = useSettings();
 	const reportContext = useBugReportContext();
-	const {rawTopic, question, variants} = useQuestionFinder();
+	const {topic, rawTopic, question, variants, isSingle} = useQuestionFinder();
 
 	// state
 	const [sending, setSending] = useState<boolean>(false);
 	const [status, setStatus] = useState<BugReportStatus | null>(null);
 	const [message, setMessage] = useState<string>('');
+	const [symptom, setSymptom] = useState<string>('');
 	const [openLocal, setOpenLocal] = useState<boolean>(false);
 
 	const {mode: reportMode, url} = resolveBugReportContext(reportContext, panelMode, aiProvider);
@@ -77,24 +80,29 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 	const canSubmit = status === null;
 
 	const _onSendForm = async () => {
-		if (!canSubmit) return;
+		if (!canSubmit || !question || !symptom || sending) return;
 		setSending(true);
 
+		const suggestion = answerCache.get(topic ?? '', question, variants);
 		const res = await submitBugReport({
 			mode: reportMode,
 			autoSolveEnabled,
 			url,
 			source,
 			topic: rawTopic ?? '',
-			question: question ?? '',
+			question,
 			questionHtml: getQuestionHtml() ?? '',
 			variants,
+			questionType: isSingle ? 'single' : 'multi',
+			suggestedIndexes: getAnswerIndexes(variants, suggestion?.answers ?? []),
 			extVersion: EXT_VERSION,
 			userAgent: navigator.userAgent,
+			symptom,
 			message: message.trim(),
 		});
 
 		setSending(false);
+		if (res.ok) setSymptom('');
 		setStatus(resultStatus(res));
 	};
 
@@ -136,12 +144,21 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 				</button>
 			</div>
 
+			<label className="nmo-bug-symptom">
+				Что пошло не так?
+				<select value={symptom} required disabled={!!status || sending}
+					onChange={e => setSymptom(e.target.value)}>
+					<option value="" disabled>Выберите вариант</option>
+					{SYMPTOMS.map(label => <option key={label} value={label}>{label}</option>)}
+				</select>
+			</label>
+
 			<textarea className="nmo-bug-textarea"
 				rows={2}
 				value={message}
 				onChange={e => setMessage(e.target.value)}
 				disabled={!!status || sending}
-				placeholder="Что пошло не так? (необязательно)"/>
+				placeholder="Комментарий (необязательно)"/>
 
 			<div className="nmo-bug-preview">
 				<div className="nmo-bug-preview-title">Будет отправлено на сервер:</div>
@@ -149,6 +166,8 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 					<div title={rawTopic || '—'}>• Тема: <span>{rawTopic || '—'}</span></div>
 					<div title={question}>• Вопрос: <span>{question}</span></div>
 					<div title={String(variants.length)}>• Вариантов: <span>{variants.length}</span></div>
+					<div>• Тип вопроса: <span>{isSingle ? 'один ответ' : 'несколько ответов'}</span></div>
+					<div>• Подсказки расширения на момент отправки</div>
 					<div title={formatReportMode(reportMode)}>• Таб: <span>{formatReportMode(reportMode)}</span></div>
 					<div title={autoSolveEnabled ? 'включён' : 'выключен'}>• Автоответ: <span>{autoSolveEnabled ? 'включён' : 'выключен'}</span></div>
 					<div title={source || '—'}>• Источник: <span>{source || '—'}</span></div>
@@ -173,7 +192,7 @@ const BugReportButton: React.FC<IBugReportButtonProps> = ({isOpen: openProp, onC
 					Отмена
 				</button>
 
-				<button type="button" className="nmo-btn nmo-btn-warning nmo-bug-btn-send" disabled={!canSubmit || sending}	onClick={_onSendForm}>
+				<button type="button" className="nmo-btn nmo-btn-warning nmo-bug-btn-send" disabled={!canSubmit || sending || !symptom}	onClick={_onSendForm}>
 					{sending ? 'Отправка…' : 'Отправить'}
 				</button>
 

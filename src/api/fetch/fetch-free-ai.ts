@@ -1,7 +1,7 @@
 import {fetchViaBackground} from './fetch';
 import {AiRequestError, askAI, type IAiRequestOptions} from './fetch-ai';
 
-export type FreeAiService = 'qwen' | 'gpt-oss' | 'jarvis' | 'blockrun' | 'ovh' | 'kilo' | 'horde';
+export type FreeAiService = 'qwen' | 'gpt-oss' | 'jarvis' | 'blockrun' | 'blockrun-ultra' | 'ovh' | 'kilo' | 'horde';
 
 export interface IFreeAiRequestConfig {
 	readonly apiKey: string;
@@ -23,7 +23,7 @@ export interface IFreeAiRetryInfo {
 }
 
 export interface IFreeAiRequestControls {
-	/** Отменяет дальнейшие запросы и ожидание повтора. */
+	/** Прерывает текущий запрос, дальнейшие попытки и ожидание повтора. */
 	readonly signal?: AbortSignal;
 	readonly onRetry?: (retry: IFreeAiRetryInfo) => void;
 }
@@ -46,6 +46,7 @@ export const JARVIS_AI_URL = 'https://api.jarvisclaw.ai/v1/chat/completions';
 export const JARVIS_AI_MODEL = 'auto/free';
 export const BLOCKRUN_AI_URL = 'https://blockrun.ai/api/v1/chat/completions';
 export const BLOCKRUN_AI_MODEL = 'nvidia/nemotron-3.5-lightning';
+export const BLOCKRUN_ULTRA_MODEL = 'nvidia/nemotron-3-ultra-550b';
 export const KILO_AI_URL = 'https://ai-gateway.kilo.ai/api/v1/chat/completions';
 export const KILO_AI_MODEL = 'kilo-auto/free';
 export const HORDE_AI_URL = 'https://oai.aihorde.net/v1/chat/completions';
@@ -53,9 +54,10 @@ export const HORDE_MODELS_URL = 'https://oai.aihorde.net/v1/models';
 export const HORDE_ANONYMOUS_KEY = '0000000000';
 
 const OVH_TIMEOUT_MS = 30_000;
+const OVH_RATE_LIMIT_PAUSE_MS = 60_000;
+const ovhPausedUntil = new Map<FreeAiService, number>();
 const FREE_GATEWAY_TIMEOUT_MS = 30_000;
 const KILO_TIMEOUT_MS = 30_000;
-const HORDE_QUEUE_TIMEOUT_SECONDS = 120;
 const HORDE_CLIENT_TIMEOUT_MS = 125_000;
 const HORDE_MODELS_TIMEOUT_MS = 10_000;
 const HORDE_MAX_ATTEMPTS = 3;
@@ -68,6 +70,7 @@ const FREE_AI_ROUTES = [
 	{service: 'gpt-oss', source: 'GPT-OSS 120B'},
 	{service: 'jarvis', source: 'JarvisClaw'},
 	{service: 'blockrun', source: 'BlockRun'},
+	{service: 'blockrun-ultra', source: 'BlockRun'},
 	{service: 'ovh', source: 'OVH'},
 	{service: 'kilo', source: 'Kilo'},
 ] as const;
@@ -85,14 +88,21 @@ export async function askFreeAI(question: string, options: string[], isSingle: b
 
 	for (const {service, source} of FREE_AI_ROUTES) {
 		throwIfAborted(signal);
+		if ((ovhPausedUntil.get(service) ?? 0) > Date.now()) {
+			routeFailures.push(`${source} — пауза после лимита запросов`);
+			continue;
+		}
 		try {
 			const config = await resolveFreeAiRequest(service);
 			throwIfAborted(signal);
-			const correctIndexes = await askWithConfig(config, question, options, isSingle, topic);
+			const correctIndexes = await askWithConfig(config, question, options, isSingle, topic, signal);
 			throwIfAborted(signal);
 			if (correctIndexes.length) return {correctIndexes, source};
 			routeFailures.push(`${source} — не определил ответ`);
 		} catch (error) {
+			if (error instanceof AiRequestError && error.status === 429 && (service === 'qwen' || service === 'gpt-oss' || service === 'ovh')) {
+				ovhPausedUntil.set(service, Date.now() + OVH_RATE_LIMIT_PAUSE_MS);
+			}
 			throwIfAborted(signal);
 			routeFailures.push(`${source} — ${getErrorMessage(error)}`);
 		}
@@ -101,9 +111,9 @@ export async function askFreeAI(question: string, options: string[], isSingle: b
 	for (let attempt = 1; ; attempt += 1) {
 		throwIfAborted(signal);
 		try {
-			const config = await resolveFreeAiRequest('horde');
+			const config = await resolveFreeAiRequest('horde', signal);
 			throwIfAborted(signal);
-			const correctIndexes = await askWithConfig(config, question, options, isSingle, topic);
+			const correctIndexes = await askWithConfig(config, question, options, isSingle, topic, signal);
 			throwIfAborted(signal);
 			return {correctIndexes, source: 'AI Horde'};
 		} catch (error) {
@@ -119,7 +129,7 @@ export async function askFreeAI(question: string, options: string[], isSingle: b
 }
 
 /** Готовит параметры бесплатного запроса; для Horde сначала выбирает живую instruct-модель. */
-export async function resolveFreeAiRequest(service: FreeAiService): Promise<IFreeAiRequestConfig> {
+export async function resolveFreeAiRequest(service: FreeAiService, signal?: AbortSignal): Promise<IFreeAiRequestConfig> {
 	if (service === 'gpt-oss' || service === 'qwen') {
 		const isGptOss = service === 'gpt-oss';
 		return {
@@ -135,13 +145,13 @@ export async function resolveFreeAiRequest(service: FreeAiService): Promise<IFre
 		};
 	}
 
-	if (service === 'jarvis' || service === 'blockrun') {
-		const isJarvis = service === 'jarvis';
+	if (service === 'jarvis' || service === 'blockrun' || service === 'blockrun-ultra') {
+		const models = {jarvis: JARVIS_AI_MODEL, blockrun: BLOCKRUN_AI_MODEL, 'blockrun-ultra': BLOCKRUN_ULTRA_MODEL};
 		return {
 			// JarvisClaw auto/free принимает только запросы без Authorization.
 			apiKey: '',
-			endpoint: isJarvis ? JARVIS_AI_URL : BLOCKRUN_AI_URL,
-			model: isJarvis ? JARVIS_AI_MODEL : BLOCKRUN_AI_MODEL,
+			endpoint: service === 'jarvis' ? JARVIS_AI_URL : BLOCKRUN_AI_URL,
+			model: models[service],
 			requestOptions: {
 				timeoutMs: FREE_GATEWAY_TIMEOUT_MS,
 				// Бесплатный пул может включать модели с внутренним рассуждением.
@@ -181,21 +191,19 @@ export async function resolveFreeAiRequest(service: FreeAiService): Promise<IFre
 	return {
 		apiKey: HORDE_ANONYMOUS_KEY,
 		endpoint: HORDE_AI_URL,
-		model: await resolveHordeModel(),
+		model: await resolveHordeModel(signal),
 		requestOptions: {
 			timeoutMs: HORDE_CLIENT_TIMEOUT_MS,
 			maxTokens: 32,
-			extraBody: {
-				temperature: 0,
-				timeout: HORDE_QUEUE_TIMEOUT_SECONDS,
-			},
+			extraBody: {temperature: 0},
 		},
 	};
 }
 
 /** Загружает текущих text-worker'ов AI Horde и выбирает наиболее подходящую модель. */
-export async function resolveHordeModel(): Promise<string> {
+export async function resolveHordeModel(signal?: AbortSignal): Promise<string> {
 	const res = await fetchViaBackground(HORDE_MODELS_URL, {
+		signal,
 		headers: {Authorization: `Bearer ${HORDE_ANONYMOUS_KEY}`},
 		timeoutMs: HORDE_MODELS_TIMEOUT_MS,
 	});
@@ -232,7 +240,8 @@ export function selectHordeModel(payload: unknown): string {
 
 function toHordeModel(value: unknown): IHordeModel | null {
 	if (!isRecord(value) || typeof value.id !== 'string' || !value.id.trim()) return null;
-	const workerThreads = toFiniteNumber(value.worker_threads);
+	const workers = isRecord(value.x_horde) ? value.x_horde.workers : undefined;
+	const workerThreads = toFiniteNumber(workers ?? value.worker_threads);
 	if (workerThreads <= 0) return null;
 
 	return {
@@ -262,7 +271,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null;
 }
 
-function askWithConfig(config: IFreeAiRequestConfig, question: string, options: string[], isSingle: boolean, topic: string): Promise<number[]> {
+function askWithConfig(config: IFreeAiRequestConfig, question: string, options: string[], isSingle: boolean, topic: string, signal?: AbortSignal): Promise<number[]> {
 	return askAI(
 		config.apiKey,
 		question,
@@ -271,7 +280,7 @@ function askWithConfig(config: IFreeAiRequestConfig, question: string, options: 
 		topic,
 		config.model,
 		config.endpoint,
-		config.requestOptions,
+		{...config.requestOptions, signal},
 	);
 }
 

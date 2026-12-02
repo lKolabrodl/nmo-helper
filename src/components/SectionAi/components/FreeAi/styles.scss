@@ -51,6 +51,10 @@
 }
 
 .nmo-ai-free-note {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: $gap-6;
   margin-top: $gap-8;
   padding: 8px 10px;
   color: $warning-text;

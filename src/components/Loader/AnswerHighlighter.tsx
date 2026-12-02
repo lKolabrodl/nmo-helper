@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { usePanelStatus } from '../../contexts/PanelStatusContext';
 import { useQuestionFinder } from '../../contexts/QuestionFinderContext';
 import { answerCache } from '../../utils/answer-cache';
-import { findVariantElements, getQuestionText, normalizeDashes } from '../../utils';
+import { findVariantElements, matchesDisplayedQuestion } from '../../utils';
 import { HIGHLIGHT_CLASS } from '../../utils/constants';
 import { Status } from '../../types';
 
@@ -39,9 +39,7 @@ const AnswerHighlighter = () => {
 
 		const timer = setInterval(() => {
 			const currentQuestion = question ?? '';
-			const domQuestion = getQuestionText();
-			const questionMatches = domQuestion === null || normalizeDashes(domQuestion) === normalizeDashes(currentQuestion);
-			const cached = (currentQuestion && variants.length && questionMatches) ? answerCache.get(topic ?? '', currentQuestion, variants) : null;
+			const cached = (currentQuestion && variants.length && matchesDisplayedQuestion(currentQuestion)) ? answerCache.get(topic ?? '', currentQuestion, variants) : null;
 			const next = new Set<HTMLElement>();
 
 			if (cached) {

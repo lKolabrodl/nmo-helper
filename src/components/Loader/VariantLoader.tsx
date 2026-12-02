@@ -1,5 +1,6 @@
 import {useEffect, useRef} from 'react';
 import type {ISearchResult} from '../../types';
+import {normTitleForMatch} from '../../utils/matching';
 import {searchFirstSource, searchNmoSource, searchSecondarySource, searchThirdSource} from '../../api/fetch/search-variant-sources';
 
 // не грузим если хром - магазин.
@@ -89,6 +90,7 @@ const Third = (props: IVariantLoaderProps) => {
 const SOURCE_LOADERS = USE_EXTERNAL_SOURCES ? [Nmo, Secondary, First, Third] : [Nmo];
 
 const VariantSourcesLoader = ({text, onChange}: IVariantSearchLoaderProps) => {
+	const queryTitle = normTitleForMatch(text ?? '');
 	const modelsRef = useRef<IVariantModel[]>(SOURCE_LOADERS.map(() => ({...INIT_STATE, loading: !!text})));
 	const onChangeRef = useRef(onChange);
 	onChangeRef.current = onChange;
@@ -98,12 +100,13 @@ const VariantSourcesLoader = ({text, onChange}: IVariantSearchLoaderProps) => {
 		const models = modelsRef.current;
 		const loading = models.some(state => state.loading);
 		const data = models.flatMap(state => state.data);
+		const exact = data.filter(result => normTitleForMatch(result.title) === queryTitle);
 
 		onChangeRef.current({
 			loading,
 			firstLoading: !!text && models.every(state => state.loading),
 			error: text && !loading && !data.length ? 'ничего не найдено' : null,
-			data,
+			data: exact.length ? exact : data,
 		});
 	};
 

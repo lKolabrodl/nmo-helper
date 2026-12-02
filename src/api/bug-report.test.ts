@@ -26,8 +26,11 @@ function makePayload(overrides: Partial<IBugReportPayload> = {}): IBugReportPayl
 		question: 'Какой диагноз?',
 		questionHtml: '<p>Какой диагноз?</p>',
 		variants: ['A', 'B', 'C'],
+		questionType: 'multi',
+		suggestedIndexes: [0, 2],
 		extVersion: '5.0.0',
 		userAgent: 'Test/1.0',
+		symptom: 'Нет подсказки',
 		...overrides,
 	};
 }

@@ -39,11 +39,11 @@ export const SELECTORS = {
 	/** Заголовок темы теста: специфичные классы раньше общей карточки Material. */
 	topic: ['.mat-card-title-quiz-custom', '.v-label.v-label-h2', '.mat-mdc-card-title'],
 	/** Контейнер текущего вопроса */
-	questionAnchor: ['#questionAnchor'],
+	questionAnchor: ['#questionAnchor', 'lib-question', '.question:has(.question-title-text)'],
 	/** Текст вопроса (внутри questionAnchor) */
 	questionText: ['.question-title-text'],
 	/** Варианты ответов (внутри questionAnchor) */
-	variant: ['.mdc-form-field span'],
+	variant: ['.mdc-form-field .mdc-label', '.mdc-form-field span'],
 	/** Нативный input внутри варианта ответа */
 	answerInput: ['input[type="radio"], input[type="checkbox"]'],
 	/** Интерактивная область варианта ответа */

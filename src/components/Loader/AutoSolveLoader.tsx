@@ -10,8 +10,7 @@ import {
 	getAnswerInput,
 	getFinishQuizConfirmButton,
 	getNextQuestionButton,
-	getQuestionText,
-	normalizeDashes,
+	matchesDisplayedQuestion,
 } from '../../utils';
 import {answerCache} from '../../utils/answer-cache';
 
@@ -34,8 +33,7 @@ const AutoSolveLoader = () => {
 
 		if (!question || !variants.length) return;
 
-		const domQuestion = getQuestionText();
-		if (domQuestion !== null && normalizeDashes(domQuestion) !== normalizeDashes(question)) return;
+		if (!matchesDisplayedQuestion(question)) return;
 
 		const cached = answerCache.get(topic ?? '', question, variants);
 		if (!cached?.answers.length) return;

@@ -17,6 +17,7 @@ interface IHostPermissionMessage {
 /** Формат сообщения от content-скрипта */
 interface IFetchMessage {
   readonly action: 'fetch';
+  readonly requestId?: string;
   readonly url: string;
   readonly method: string;
   readonly headers: Record<string, string> | null;
@@ -26,6 +27,16 @@ interface IFetchMessage {
 }
 
 const MAX_REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
+const pendingRequests = new Map<string, AbortController>();
+
+interface ICancelFetchMessage {
+	readonly action: 'cancelFetch';
+	readonly requestId: string;
+}
+
+function requestKey(sender: chrome.runtime.MessageSender, requestId?: string): string | undefined {
+	if (requestId) return JSON.stringify([sender.tab?.id, sender.frameId, requestId]);
+}
 
 /** Не даёт сообщению от content-скрипта создать бесконечный или слишком долгий таймер. */
 function normalizeRequestTimeout(timeoutMs: number | null): number | null {
@@ -34,7 +45,7 @@ function normalizeRequestTimeout(timeoutMs: number | null): number | null {
 }
 
 chrome.runtime.onMessage.addListener(
-	(message: IFetchMessage | IHostPermissionMessage, _sender: chrome.runtime.MessageSender, sendResponse: (response: unknown) => void) => {
+	(message: IFetchMessage | ICancelFetchMessage | IHostPermissionMessage, sender: chrome.runtime.MessageSender, sendResponse: (response: unknown) => void) => {
 		if (__BUILD_TARGET__ === 'chrome-store' && message?.action === 'requestHostPermission') {
 			try {
 				const origin = getHostPermissionPattern(message.url);
@@ -48,10 +59,18 @@ chrome.runtime.onMessage.addListener(
 			}
 			return true;
 		}
+		if (message?.action === 'cancelFetch') {
+			const key = requestKey(sender, message.requestId);
+			if (key) pendingRequests.get(key)?.abort();
+			sendResponse(null);
+			return false;
+		}
 		if (message?.action !== 'fetch') return false;
 
 		const timeoutMs = normalizeRequestTimeout(message.timeoutMs);
-		const abortController = timeoutMs ? new AbortController() : null;
+		const key = requestKey(sender, message.requestId);
+		const abortController = timeoutMs || key ? new AbortController() : null;
+		if (key && abortController) pendingRequests.set(key, abortController);
 		let timedOut = false;
 		const timeoutId = timeoutMs ? setTimeout(() => {
 			timedOut = true;
@@ -90,6 +109,7 @@ chrome.runtime.onMessage.addListener(
 				sendResponse({ error: true, status: 0, text: '', message });
 			})
 			.finally(() => {
+				if (key) pendingRequests.delete(key);
 				if (timeoutId) clearTimeout(timeoutId);
 			});
 

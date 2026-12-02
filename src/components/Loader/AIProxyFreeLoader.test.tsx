@@ -161,6 +161,25 @@ describe('AIProxyFreeLoader', () => {
 		expect(onComplete).not.toHaveBeenCalled();
 	});
 
+	it('сбрасывает ожидание при переходах через пустой вопрос к сохранённому ответу', async () => {
+		let finishOld!: (answer: {correctIndexes: number[]; source: string}) => void;
+		mocks.askFreeAI.mockReturnValue(new Promise(resolve => { finishOld = resolve; }));
+		const view = () => <AIProxyFreeLoader active onChange={vi.fn()}/>;
+		const {rerender} = render(view());
+		const {signal} = mocks.askFreeAI.mock.calls[0][4];
+		mocks.useQuestionFinder.mockReturnValue({question: null, variants: [], isSingle: true, topic: 'Тема'});
+		rerender(view());
+		expect(signal.aborted).toBe(true);
+		expect(mocks.setStatus).toHaveBeenLastCalledWith({title: StatusTitle.WAITING_QUESTION, status: Status.OK});
+		mocks.answerCacheHas.mockReturnValue(true);
+		mocks.useQuestionFinder.mockReturnValue({question: 'Следующий?', variants: ['Да', 'Нет'], isSingle: true, topic: 'Тема'});
+		rerender(view());
+		await act(async () => finishOld({correctIndexes: [1], source: 'OVH'}));
+		expect(mocks.setStatus).toHaveBeenLastCalledWith({title: 'найдено в памяти', status: Status.OK});
+		expect(mocks.askFreeAI).toHaveBeenCalledOnce();
+		expect(mocks.answerCacheSet).not.toHaveBeenCalled();
+	});
+
 	it.each(['ответ', 'пустой ответ', 'ошибка'])('вызывает onComplete один раз после завершения: %s', async result => {
 		if (result === 'ошибка') mocks.askFreeAI.mockRejectedValue(new Error('сервис недоступен'));
 		else mocks.askFreeAI.mockResolvedValue({correctIndexes: result === 'ответ' ? [1] : [], source: 'AI Horde'});

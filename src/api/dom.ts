@@ -1,4 +1,5 @@
 import { SELECTORS } from '../utils/constants';
+import {normalizeDashes} from '../utils/text';
 
 /** Ключ группы fallback-селекторов из {@link SELECTORS}. */
 export type SelectorKey = keyof typeof SELECTORS;
@@ -95,7 +96,7 @@ export function findCompletedQuizResults(root: ParentNode = document): HTMLEleme
 }
 
 /**
- * Корневой контейнер текущего вопроса (`#questionAnchor`).
+ * Корневой контейнер текущего вопроса (`#questionAnchor` или `lib-question`).
  *
  * Служит «якорем» для остальных геттеров — текст, варианты, тип вопроса
  * ищутся уже внутри него, чтобы не задеть старый вопрос при переходе вперёд.
@@ -112,12 +113,48 @@ export function getQuestionAnchor(): HTMLElement | null {
  * Именно этот текст уходит в поиск на сайтах-источниках и в AI-промпт.
  * HTML-разметка (жирное, списки) теряется — это ок, парсеры и AI с ней не работают.
  *
- * @returns Текст вопроса или `null`, если нет активного вопроса / не нашёлся блок текста.
+ * @param stateText Текст из State, если доступен. Восстанавливаем потерянное сравнение по DOM.
+ * @returns Текст текущего вопроса или `null`, если он ещё не определён.
  */
-export function getQuestionText(): string | null {
+export function getQuestionText(stateText: string | null = null): string | null {
 	const anchor = getQuestionAnchor();
-	if (!anchor) return null;
-	return queryFirst('questionText', anchor)?.textContent?.trim() ?? null;
+	const title = anchor && queryFirst('questionText', anchor);
+	const displayed = title?.textContent?.trim() ?? null;
+	if (!stateText || !title || !displayed) return stateText ?? displayed;
+	if (stateText === displayed || !displayed.includes('<')) return stateText;
+
+	// В stringContent портала знак «<» перед числом иногда исчезает вместе
+	// с текстом вплоть до конца следующего HTML-тега, например <sup>.
+	const stripped = title.innerHTML.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+		.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&');
+	return normalizeDashes(stripped) === normalizeDashes(stateText) ? displayed : stateText;
+}
+
+/** Сверяет вопрос перед подсветкой и автокликом, учитывая запись степени в State. */
+export function matchesDisplayedQuestion(question: string): boolean {
+	const anchor = getQuestionAnchor();
+	const title = anchor && queryFirst('questionText', anchor);
+	if (!title) return true;
+	if (normalizeDashes(title.textContent ?? '') === normalizeDashes(question)) return true;
+
+	const formula = textWithExponents(title);
+	if (formula === null) return false;
+	const stateText = question.replace(/<sup>(\d+)<\/sup>/gi, '^$1')
+		.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, digits => `^${digits.normalize('NFKC')}`)
+		.replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+	return normalizeDashes(formula) === normalizeDashes(stateText);
+}
+
+/** Сохраняет числовую степень при чтении подписи как обычного текста. */
+function textWithExponents(element: HTMLElement): string | null {
+	if (!element.querySelector('sup')) return null;
+	const copy = element.cloneNode(true) as HTMLElement;
+	for (const sup of copy.querySelectorAll('sup')) {
+		const digits = sup.textContent?.trim() ?? '';
+		if (!/^\d+$/.test(digits)) return null;
+		sup.replaceWith(`^${digits}`);
+	}
+	return copy.textContent?.trim() ?? null;
 }
 
 /**
@@ -170,6 +207,7 @@ export function findVariantElements(variants: readonly string[]): (HTMLElement |
 
 	const keys = variants.map(normalizeVariantText);
 	const wanted = new Set(keys.filter(Boolean));
+	const flatFormulaKeys = new Set(keys.filter(key => /\^\d/.test(key)).map(key => key.replace(/\^(\d+)/g, '$1')));
 	const candidates = new Map<string, HTMLElement[]>();
 
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
@@ -184,7 +222,11 @@ export function findVariantElements(variants: readonly string[]): (HTMLElement |
 	while ((node = walker.nextNode())) {
 		if (!(node instanceof HTMLElement)) continue;
 		const element = node;
-		const text = normalizeVariantText(element.innerText ?? element.textContent ?? '');
+		let text = normalizeVariantText(element.innerText ?? element.textContent ?? '');
+		if (flatFormulaKeys.size && flatFormulaKeys.has(normalizeVariantText(element.textContent ?? ''))) {
+			const formula = textWithExponents(element);
+			if (formula !== null) text = normalizeVariantText(formula);
+		}
 		if (!wanted.has(text)) continue;
 		const matches = candidates.get(text) ?? [];
 		// Обход идёт от родителя к детям: более глубокое совпадение заменяет предка.
@@ -235,10 +277,18 @@ function normalizeVariantText(text: string): string {
  * Это критично: AI возвращает индексы, которые потом мапятся обратно на DOM
  * через {@link getVariantElements} в том же порядке.
  *
- * @returns Массив текстов вариантов в порядке отображения.
+ * При совпадении вопроса берём формулы с экрана: stringContent портала
+ * может обрезать оба варианта «<15…» и «<10…» до одинакового «9/л».
  */
-export function getVariantTexts(): string[] {
-	return getVariantElements().map(el => el.innerText.trim());
+export function getVariantTexts(stateVariants: string[] | null = null, question: string | null = null): string[] {
+	const elements = getVariantElements();
+	if (stateVariants) {
+		if (elements.length !== stateVariants.length || !question || !getQuestionText()
+			|| !matchesDisplayedQuestion(question)) return stateVariants;
+		const hasFormula = elements.some(el => el.querySelector('sup') || /[<>≤≥]/.test(el.textContent ?? ''));
+		if (!hasFormula || elements.some(el => !el.textContent?.trim())) return stateVariants;
+	}
+	return elements.map(el => textWithExponents(el) ?? el.innerText.trim());
 }
 
 /**

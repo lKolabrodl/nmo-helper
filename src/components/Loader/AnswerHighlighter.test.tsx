@@ -82,6 +82,58 @@ describe('AnswerHighlighter', () => {
 		expectNotHighlighted('a');
 	});
 
+	it.each([
+		[null, 'Число <10×109/л'],
+		['Число <10×10⁹/л', 'Число <10×10⁹/л'],
+		['Число &lt;10×10<sup>9</sup>/л', 'Число &lt;10×10<sup>9</sup>/л'],
+		['Число 9/л', 'Число <10×109/л'],
+	])(
+		'подсвечивает только подпись ответа в карточке Material (state: %s)', (stateQuestion, expectedQuestion) => {
+			const variants = ['Первый', 'Второй', 'Третий', 'Четвёртый'];
+			const labels = variants.map((text, i) => `
+				<mat-radio-button><label class="mdc-form-field">
+					<span class="mdc-radio"><input type="radio"><span aria-hidden="true"></span></span>
+					<span class="mdc-label"><span id="v${i}" class="question-inner-html-text">${text}</span></span>
+				</label></mat-radio-button>`).join('');
+			document.body.innerHTML = `<lib-question>
+				<div class="question-title-text">Число &lt;10×10<sup>9</sup>/л</div>
+				<mat-radio-group>${labels}</mat-radio-group></lib-question>`;
+			if (stateQuestion === null) delete window.__NMO_HELPER_STATE__;
+			else window.__NMO_HELPER_STATE__ = {
+				topic: null, question: {question: stateQuestion, variants, isSingle: true}, questions: [],
+			};
+			mocks.get.mockReturnValue({id: 'cached', answers: [variants[1]]});
+			mountHighlighter();
+			tick();
+			expect(mocks.get).toHaveBeenCalledWith('', expectedQuestion, variants);
+			expectHighlighted('v1');
+			expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
+			if (stateQuestion !== null) {
+				document.querySelector('sup')!.textContent = '8';
+				tick();
+				expectNotHighlighted('v1');
+			}
+		}
+	);
+
+	it('различает варианты с потерянным знаком сравнения и степенью в State', () => {
+		const formulas = ['&lt;15', '≥10', '≥15', '&lt;10'];
+		document.body.innerHTML = `<div class="question"><div class="question-title-text">Порог</div>
+			${formulas.map((sign, i) => `<mat-radio-button><label class="mdc-form-field">
+				<input type="radio"><span class="mdc-label"><span class="question-inner-html-text" id="v${i}">${sign}&#x20;× 10<sup>9</sup>/л</span></span>
+			</label></mat-radio-button>`).join('')}</div>`;
+		updateQuestion('Порог', ['9/л', '≥10 × 10⁹/л', '≥15 × 10<sup>9</sup>/л', '9/л']);
+		const variants = ['<15 × 10^9/л', '≥10 × 10^9/л', '≥15 × 10^9/л', '<10 × 10^9/л'];
+		mountHighlighter();
+		for (const [index, answer] of variants.entries()) {
+			mocks.get.mockReturnValue({id: 'cached', answers: [answer]});
+			tick();
+			expect(mocks.get).toHaveBeenCalledWith('Тема из контекста', 'Порог', variants);
+			expectHighlighted(`v${index}`);
+			expect(document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)).toHaveLength(1);
+		}
+	});
+
 	it('сопоставляет ответы с текущими вариантами, когда сохранённые индексы устарели', () => {
 		document.body.innerHTML = '<div id="questionAnchor"><p id="a">A</p><p id="b">B</p></div>';
 		mocks.get.mockReturnValue({id: 'cached-answer', answers: [' b '], idx: [0]});
