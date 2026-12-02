@@ -3,6 +3,35 @@
 This file records the project release flow so the next release does not depend
 on memory.
 
+## Version 5.1.3
+
+Prepared locally on `main` on December 2, 2026. Squash commit `2a2f554`
+contains the changes from `dev` through `289391c`.
+
+- Preserve formulas, superscripts and comparison signs during answer highlighting.
+- Prioritize exact topic matches in site search.
+- Cancel stale AI requests, try a backup BlockRun model and temporarily skip
+  OVH models that return HTTP 429.
+- Include the selected problem, question type and suggested answers in bug reports.
+- Remind users to keep the test tab open when using automatic mode.
+
+The local release archives are `nmo-helper-chrome-5.1.3.zip`,
+`nmo-helper-firefox-5.1.3.zip` (unlisted signing),
+`nmo-helper-firefox-store-5.1.3.zip` (listed AMO submission) and
+`nmo-helper-source-5.1.3.zip` (reviewer sources with build instructions).
+Checksums, validation logs, release notes and reviewer notes are kept under
+`output/release-5.1.3/`.
+
+The signed Firefox XPI for version 5.1.3 uses the ID `nmo-helper@extension`.
+Both Mozilla signatures (PKCS7 and COSE), their certificate chains and all
+signed file digests were verified. The code and resources match
+`dist/firefox/`. The manifest differs only in formatting.
+Verification details are in `output/release-5.1.3/signed-package-validation.json`.
+
+All 997 tests passed. TypeScript and the four browser builds succeeded.
+ESLint reported six warnings. The clean rebuild from the AMO source archive
+matched all four browser targets. The VirusTotal badge refers to version 5.1.2.
+
 ## Version 5.1.2
 
 Prepared on `main` on November 11, 2026. The ten commits from `dev`, through
