@@ -144,8 +144,8 @@ export function stripAnswerTitlePrefix(title: string): string {
 	return title.replace(TITLE_PREFIX_RE, '');
 }
 
-/** Оформление названия не должно влиять на выбор года темы. */
-function normTitleForMatch(title: string): string {
+/** Приводит названия тем к общему оформлению, сохраняя слова и год. */
+export function normTitleForMatch(title: string): string {
 	return normForMatch(stripAnswerTitlePrefix(title).replace(/ё/gi, 'е'))
 		.replace(/\s*-\s*/g, '-');
 }
