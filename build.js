@@ -56,16 +56,18 @@ async function build() {
 
   for (const browser of BROWSERS) {
     const outDir = path.join(DIST, browser.name);
+    const isFirefox = browser.name.startsWith('firefox');
     fs.mkdirSync(outDir, { recursive: true });
 
     const commonOptions = {
       bundle: true,
-      minify: true,
+      minify: browser.name !== 'chrome-store',
       format: 'iife',
       target: 'es2020',
       charset: 'utf8',
       define: {
         __BUILD_TARGET__: JSON.stringify(browser.name),
+        'process.env.NODE_ENV': '"production"',
       },
       jsx: 'automatic',
       jsxImportSource: 'react',
@@ -80,13 +82,17 @@ async function build() {
     await esbuild.build({
       ...commonOptions,
       entryPoints: [path.join(SRC, 'content.ts')],
+      // Relative URLs in injected CSS can resolve against the host page.
+      loader: { '.woff2': 'dataurl' },
       outfile: path.join(outDir, 'content.js'),
       plugins: [sassPlugin()],
     });
 
     await esbuild.build({
       ...commonOptions,
-      entryPoints: [path.join(SRC, 'background.ts')],
+      entryPoints: [path.join(SRC, isFirefox ? 'firefox-background.ts' : 'background.ts')],
+      // Firefox ESR 140 needs the legacy PDF.js APIs. Never bundle them in Chrome.
+      alias: isFirefox ? { 'med-pdf-nmo/browser': 'med-pdf-nmo/browser-legacy' } : {},
       outfile: path.join(outDir, 'background.js'),
     });
 
@@ -104,17 +110,29 @@ async function build() {
     fs.copyFileSync(path.join(SRC, 'popup.css'), path.join(outDir, 'popup.css'));
     fs.copyFileSync(path.join(SRC, 'popup.js'), path.join(outDir, 'popup.js'));
 
-    // Copy pdfjs worker for med-pdf-nmo browser runtime.
+    // Use the same PDF.js variant and version as the browser entry point.
+    const pdfBuild = isFirefox ? 'legacy/build' : 'build';
     fs.copyFileSync(
-      path.join(__dirname, 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs'),
-      path.join(outDir, 'pdf.worker.min.mjs')
+      require.resolve(`pdfjs-dist/${pdfBuild}/pdf.worker.mjs`),
+      path.join(outDir, 'pdf.worker.mjs')
     );
+
+    if (!isFirefox) {
+      for (const file of ['content.js', 'pdf.worker.mjs']) {
+        const code = fs.readFileSync(path.join(outDir, file), 'utf8');
+        const legacy = code.match(/IE_PROTO|ActiveXObject|document\.F=Object|pdfjs-dist\/legacy\/build/);
+        if (legacy) throw new Error(`${browser.name}/${file} includes legacy PDF.js code: ${legacy[0]}`);
+      }
+    }
 
     // Keep the original license contents from the installed package versions.
     const licensesDir = path.join(outDir, 'licenses');
     fs.mkdirSync(licensesDir, { recursive: true });
     for (const license of licenses) {
       fs.writeFileSync(path.join(licensesDir, license.filename), license.contents);
+    }
+    for (const file of ['intertight-OFL.txt', 'jetbrainsmono-OFL.txt']) {
+      fs.copyFileSync(path.join(SRC, 'fonts', file), path.join(licensesDir, file));
     }
 
     console.log(`[OK] ${browser.name} -> dist/${browser.name}/`);

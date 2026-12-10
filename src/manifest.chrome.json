@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NMO Helper",
-  "version": "5.1.3",
+  "version": "5.1.4",
   "description": "Автоподсветка правильных ответов на тестах НМО",
   "icons": {
     "16": "icons/icon16.png",
@@ -27,7 +27,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["pdf.worker.min.mjs"],
+      "resources": ["pdf.worker.mjs"],
       "matches": ["<all_urls>"]
     },
     {

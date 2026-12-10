@@ -1,4 +1,4 @@
-# NMO Helper v5.1.3
+# NMO Helper v5.1.4
 
 > Умный помощник в прохождении тестов НМО — бесплатное расширение для браузера с открытым исходным кодом.
 
@@ -16,6 +16,13 @@
 📖 **Инструкция:** [nmo-helper.ru/instruction](https://nmo-helper.ru/instruction)<br>
 💬 **Обратная связь:** [nmo-helper.ru/feedback](https://nmo-helper.ru/feedback)<br>
 🐞 **Баги и предложения:** [GitHub Issues](https://github.com/lKolabrodl/nmo-helper/issues)
+
+## Что нового в 5.1.4
+
+- В вопросах с несколькими ответами PDF-режим учитывает, к кому и при каких условиях относится список рекомендаций.
+- В Firefox обработка PDF перенесена на фоновую страницу расширения. Файл остаётся в браузере.
+- Шрифты Inter Tight и JetBrains Mono входят в расширение. Панель открывается и при недоступности Google Fonts.
+- В Chrome для обработки PDF используется современная сборка PDF.js без кода совместимости со старыми браузерами. Firefox сохранил поддержку ESR 140.
 
 ## Что нового в 5.1.3
 
@@ -53,12 +60,16 @@
 
 ### Chrome / Yandex / Edge / Brave / Opera
 
-1. Скачайте [`nmo-helper-chrome-5.1.3.zip`](https://github.com/lKolabrodl/nmo-helper/releases/download/v5.1.3/nmo-helper-chrome-5.1.3.zip)
+В Chrome откройте [NMO Helper в Интернет-магазине Chrome](https://chromewebstore.google.com/detail/nmo-helper/gnhkijielpchdpoamfapbmiffpffaeon) и нажмите «Установить». Браузер будет обновлять расширение автоматически.
+
+Для ручной установки в Chromium-браузерах выполните следующие шаги.
+
+1. Скачайте [`nmo-helper-chrome-5.1.4.zip`](https://github.com/lKolabrodl/nmo-helper/releases/download/v5.1.4/nmo-helper-chrome-5.1.4.zip)
 2. Разархивируйте в удобную папку
 3. Откройте `chrome://extensions/` в адресной строке
 4. Включите **«Режим разработчика»** (правый верхний угол)
 5. Нажмите **«Загрузить распакованное расширение»**
-6. Выберите папку `nmo-helper-chrome-5.1.3`
+6. Выберите папку `nmo-helper-chrome-5.1.4`
 
 <details>
 <summary>📹 Показать GIF-инструкцию</summary>
@@ -74,7 +85,7 @@
 
 **Способ 2 — прямая установка `.xpi`:**
 
-1. Скачайте [`firefox_nmo_helper.xpi`](https://github.com/lKolabrodl/nmo-helper/releases/download/v5.1.3/firefox_nmo_helper.xpi)
+1. Скачайте [`firefox_nmo_helper.xpi`](https://github.com/lKolabrodl/nmo-helper/releases/latest/download/firefox_nmo_helper.xpi)
 2. Перетащите `.xpi` в окно Firefox, или откройте `about:addons` → ⚙ → **«Установить дополнение из файла»**
 3. Подтвердите установку
 
@@ -84,7 +95,7 @@
 ![Установка Firefox](demo/setup_2.gif)
 </details>
 
-> **Почему в Chrome нет магазинной версии?** Расширение использует парсинг сайтов с готовыми ответами — политика Chrome Web Store это запрещает, и расширение быстро удалят. Ручная установка через `chrome://extensions` занимает пару минут и работает надёжно.
+> В сборке из Интернет-магазина Chrome поиск на вкладке «Сайты» ограничен базой NMO Helper. При ручной установке доступны дополнительные источники.
 
 ---
 
@@ -213,6 +224,9 @@ npm test            # Запустить тесты
 завершается с ошибкой. При добавлении зависимостей, которые входят в расширение,
 нужно обновить `LICENSE_PACKAGES` в `build.js`.
 
+Локальные шрифты лежат в `src/fonts/`. В файле `SOURCES.txt` перечислены их источники.
+Сборка встраивает WOFF2 в стили панели и добавляет обе лицензии SIL Open Font License в `licenses/`.
+
 ---
 
 ## Безопасность
@@ -242,6 +256,7 @@ MIT
 
 Ниже основные предыдущие релизы. Полная история доступна в [GitHub Releases](https://github.com/lKolabrodl/nmo-helper/releases).
 
+- [v5.1.3](https://github.com/lKolabrodl/nmo-helper/tree/v5.1.3) — исправления подсветки, поиска тем и бесплатного AI
 - [v5.1.2](https://github.com/lKolabrodl/nmo-helper/tree/v5.1.2) — улучшения авторежима, поиска и бесплатного AI
 - [v5.1.1](https://github.com/lKolabrodl/nmo-helper/tree/v5.1.1) — исправления бесплатного AI и подсветки ответов
 - [v5.1.0](https://github.com/lKolabrodl/nmo-helper/tree/v5.1.0) — просмотр вопросов до начала теста и улучшения бесплатного AI

@@ -2353,12 +2353,12 @@ mdn-data@2.27.1:
   resolved "https://registry.npmjs.org/mdn-data/-/mdn-data-2.27.1.tgz"
   integrity sha512-9Yubnt3e8A0OKwxYSXyhLymGW4sCufcLG6VdiDdUGVkPhpqLxlvP5vl1983gQjJl3tqbrM731mjaZaP68AgosQ==
 
-med-pdf-nmo@^0.2.2:
-  version "0.2.2"
-  resolved "https://registry.npmjs.org/med-pdf-nmo/-/med-pdf-nmo-0.2.2.tgz"
-  integrity sha512-lZyHPRij5SxD/Til1JK9MVx1qMw1NVjFxYkuesz3/8eARhC7F9L8w0GfiphSFmqrTPo7/N0opk0u/aZdsSQaqA==
+med-pdf-nmo@0.2.3:
+  version "0.2.3"
+  resolved "https://registry.npmjs.org/med-pdf-nmo/-/med-pdf-nmo-0.2.3.tgz"
+  integrity sha512-bTq1nTE1FQ8jqcMmX+mjm374/rNj0botCqv8neLcQXs0ea7AJrqBh/Vk6cnHi+4aiFWqA4JcWCOtKSxNPnb4PQ==
   dependencies:
-    pdfjs-dist "^5.7.284"
+    pdfjs-dist "5.7.284"
 
 min-indent@^1.0.0:
   version "1.0.1"
@@ -2538,7 +2538,7 @@ pathe@^2.0.3:
   resolved "https://registry.npmjs.org/pathe/-/pathe-2.0.3.tgz"
   integrity sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==
 
-pdfjs-dist@^5.7.284:
+pdfjs-dist@5.7.284:
   version "5.7.284"
   resolved "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-5.7.284.tgz"
   integrity sha512-h4EdYQczmGhbOlqc3PPZwxevn7ApdWPbovAuWXOB/DjIyigSnwfy2oze7c6mRcSr9XgLp3eN3EeL4DyySTPMFw==

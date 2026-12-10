@@ -5,6 +5,7 @@ import {usePdfScore, type IPdfScoreVariant} from '../../contexts/PdfScoreContext
 import {answerCache} from '../../utils/answer-cache';
 import {Status} from '../../types';
 import {StatusTitle} from '../../utils/constants';
+import type {IPdfQuery, PdfResponse, PdfResult} from '../../utils/pdf-runtime';
 
 export interface IPdfLoaderState {
 	readonly processing: boolean;
@@ -15,29 +16,20 @@ interface IPdfLoaderProps {
 	readonly onChange: (state: IPdfLoaderState) => void;
 }
 
-interface IPdfJsRuntime {
-	readonly getDocument?: unknown;
-	readonly GlobalWorkerOptions?: {
-		workerSrc: string;
-	};
-}
-
-interface IMedPdfGlobal {
-	readonly pdfjsLib?: IPdfJsRuntime;
-}
-
-async function loadMedPdfNmo() {
-	const medPdfNmo = await import('med-pdf-nmo/browser');
-	const pdfjsLib = (globalThis as typeof globalThis & IMedPdfGlobal).pdfjsLib;
-
-	if (!pdfjsLib?.GlobalWorkerOptions) {
-		throw new Error('PDF.js browser runtime is not available.');
+async function queryPdf(query: IPdfQuery): Promise<PdfResult> {
+	if (__BUILD_TARGET__ === 'firefox' || __BUILD_TARGET__ === 'firefox-store') {
+		return new Promise((resolve, reject) => {
+			chrome.runtime.sendMessage({action: 'analysePdf', ...query}, (reply?: PdfResponse) => {
+				const error = chrome.runtime.lastError?.message;
+				if (error || !reply) return reject(new Error(error || 'No PDF response'));
+				if ('error' in reply) return reject(new Error(reply.error));
+				resolve(reply.result);
+			});
+		});
+	} else {
+		const {analysePdf} = await import('../../utils/pdf-runtime');
+		return analysePdf(query);
 	}
-
-	pdfjsLib.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('pdf.worker.min.mjs');
-	medPdfNmo.setPdfJsLib(pdfjsLib);
-
-	return medPdfNmo;
 }
 
 const PdfLoader = ({pdfData, onChange}: IPdfLoaderProps) => {
@@ -62,11 +54,7 @@ const PdfLoader = ({pdfData, onChange}: IPdfLoaderProps) => {
 			setStatus({title: 'анализирую PDF...', status: Status.LOADING});
 
 			try {
-				const {answerQuestion} = await loadMedPdfNmo();
-				if (cancelled) return;
-
-				const options = {question, variants, type: isSingle ? 'single' : 'multi', includeSources: true};
-				const result = await answerQuestion(new Uint8Array(pdfData.slice(0)), options);
+				const result = await queryPdf({data: pdfData, question, variants, type: isSingle ? 'single' : 'multi'});
 
 				if (cancelled) return;
 

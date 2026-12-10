@@ -3,6 +3,38 @@
 This file records the project release flow so the next release does not depend
 on memory.
 
+## Version 5.1.4
+
+This build pins `med-pdf-nmo` 0.2.3 and pairs its modern browser entry
+with the standard PDF.js worker in Chrome. Chrome Store scripts are built
+without minification. Firefox uses the separate legacy entry and worker
+for ESR 140 compatibility.
+
+The PDF predictor includes the multi-answer change from `b4ee483`. It checks
+that the question and the recommendation share the same audience and conditions.
+
+Upload `nmo-helper-chrome-store-5.1.4.zip` to the Chrome Web Store.
+The `chrome` archive is for manual installation and has different permissions.
+The npm tarball matches the tested package and the integrity values in both lockfiles.
+Firefox now processes PDF bytes on the local extension background page. Its
+worker is private to the extension. All builds embed Inter Tight and JetBrains
+Mono in the panel stylesheet and include their SIL Open Font Licenses.
+
+The listed Firefox package is `nmo-helper-firefox-store-5.1.4.zip`. Submit
+`nmo-helper-firefox-5.1.4.zip` for unlisted signing. Both submissions use
+`nmo-helper-source-5.1.4.zip`. Reviewer notes and hashes are under
+`output/release-5.1.4/`.
+
+The signed Firefox XPI uses version 5.1.4 and ID `nmo-helper@extension`.
+Both Mozilla signatures (PKCS7 and COSE), certificate chains and signed
+file digests were verified. All code and resources match `dist/firefox/`.
+Only the manifest formatting differs.
+
+All 1001 tests passed. TypeScript and all four browser builds succeeded.
+A clean build from the submitted source ZIP reproduced all four packages.
+The public assets are `firefox_nmo_helper.xpi` and
+`nmo-helper-chrome-5.1.4.zip`.
+
 ## Version 5.1.3
 
 Prepared locally on `main` on December 2, 2026. Squash commit `2a2f554`
@@ -323,7 +355,7 @@ Bug reports are optional and user-triggered. They may include diagnostic
 context such as topic, question, answer variants, source URL, user comment,
 extension version, browser user agent, and current panel mode/tab.
 
-The bundled pdf.worker.min.mjs file is required by PDF.js for browser-side PDF
+The bundled pdf.worker.mjs file is required by PDF.js for browser-side PDF
 parsing.
 ```
 

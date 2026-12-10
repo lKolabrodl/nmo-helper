@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NMO Helper",
-  "version": "5.1.3",
+  "version": "5.1.4",
   "description": "Автоподсветка правильных ответов на тестах НМО",
   "icons": {
     "16": "icons/icon16.png",
@@ -26,10 +26,6 @@
     "scripts": ["background.js"]
   },
   "web_accessible_resources": [
-    {
-      "resources": ["pdf.worker.min.mjs"],
-      "matches": ["<all_urls>"]
-    },
     {
       "resources": ["icons/new_icon.png"],
       "matches": ["https://rosminzdrav.ru/*", "https://*.rosminzdrav.ru/*"]

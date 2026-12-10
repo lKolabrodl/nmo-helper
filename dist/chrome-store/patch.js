@@ -1,7 +1,123 @@
-"use strict";(()=>{var y="@nmo-helper-state";function i(n){return typeof n=="object"&&n!==null&&!Array.isArray(n)}function m(n){if(!i(n)||typeof n.stringContent!="string"||!Array.isArray(n.answers)||!n.answers.length||n.type!=="single"&&n.type!=="multi")return null;let t=[];for(let e of n.answers){if(!i(e)||typeof e.stringContent!="string"||!e.stringContent.trim())return null;t.push(e.stringContent.trim())}return{question:n.stringContent.trim(),variants:t,isSingle:n.type==="single"}}function w(n){if(typeof n=="string")try{n=JSON.parse(n)}catch{return}if(Array.isArray(n)&&(n=n[n.length-1]),!i(n))return;if(Array.isArray(n.computedStates)){let a=typeof n.currentStateIndex=="number"?n.currentStateIndex:n.computedStates.length-1,c=n.computedStates[a]??n.computedStates[n.computedStates.length-1];n=i(c)?c.state:void 0}if(!i(n)||!i(n.variantState))return;let{variant:t,currentQuestion:e}=n.variantState;if(!i(t)||t.finishTime||!Array.isArray(t.questions))return null;let o=t.questions.map(m),s=typeof e=="number"&&Number.isInteger(e)?o[e]:null;return{topic:typeof t.title=="string"?t.title.trim():null,question:s??null,questions:o.filter(a=>a!==null)}}function d(){let n=window;if(n.__REDUX_DEVTOOLS_EXTENSION__)return;let t=e=>{let o=w(e);o!==void 0&&(window.__NMO_HELPER_STATE__=o,window.postMessage({source:y,payload:o},window.location.origin))};n.__REDUX_DEVTOOLS_EXTENSION__={send:(e,o)=>t(o),connect:()=>{let e=!0;return{init:t,send:(o,s)=>t(s),subscribe:o=>{Promise.resolve().then(()=>{e&&o({type:"START"})})},unsubscribe:()=>{e=!1},error:()=>{}}}}}var l="nmo-page-interaction-unlock-style",p="__nmoPageInteractionUnlock";function g(){let n=window;n[p]||(n[p]=!0,_(),document.addEventListener("contextmenu",r,{capture:!0}),document.addEventListener("copy",r,{capture:!0}),document.addEventListener("cut",r,{capture:!0}),document.addEventListener("paste",r,{capture:!0}),document.addEventListener("keydown",u,{capture:!0}),document.addEventListener("keypress",u,{capture:!0}),document.addEventListener("keyup",u,{capture:!0}))}function r(n){f(n.target)||n.stopImmediatePropagation()}function u(n){f(n.target)||E(n)&&n.stopImmediatePropagation()}function E(n){let t=n.key.toLowerCase();return(n.ctrlKey||n.metaKey)&&(t==="c"||t==="x"||t==="v"||t==="insert")||n.shiftKey&&t==="insert"}function f(n){return n instanceof Element&&!!n.closest("#nmo-panel")}function _(){if(document.getElementById(l))return;let n=document.createElement("style");n.id=l,n.textContent=`
+"use strict";
+(() => {
+  // src/patch/subscribePageState.ts
+  var MESSAGE_SOURCE = "@nmo-helper-state";
+  function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+  function getQuestion(value) {
+    if (!isRecord(value) || typeof value.stringContent !== "string" || !Array.isArray(value.answers) || !value.answers.length || value.type !== "single" && value.type !== "multi") return null;
+    const variants = [];
+    for (const answer of value.answers) {
+      if (!isRecord(answer) || typeof answer.stringContent !== "string" || !answer.stringContent.trim()) return null;
+      variants.push(answer.stringContent.trim());
+    }
+    return { question: value.stringContent.trim(), variants, isSingle: value.type === "single" };
+  }
+  function getQuestionState(value) {
+    if (typeof value === "string") {
+      try {
+        value = JSON.parse(value);
+      } catch {
+        return void 0;
+      }
+    }
+    if (Array.isArray(value)) value = value[value.length - 1];
+    if (!isRecord(value)) return void 0;
+    if (Array.isArray(value.computedStates)) {
+      const index = typeof value.currentStateIndex === "number" ? value.currentStateIndex : value.computedStates.length - 1;
+      const entry = value.computedStates[index] ?? value.computedStates[value.computedStates.length - 1];
+      value = isRecord(entry) ? entry.state : void 0;
+    }
+    if (!isRecord(value) || !isRecord(value.variantState)) return void 0;
+    const { variant, currentQuestion } = value.variantState;
+    if (!isRecord(variant) || variant.finishTime || !Array.isArray(variant.questions)) return null;
+    const questions = variant.questions.map(getQuestion);
+    const question = typeof currentQuestion === "number" && Number.isInteger(currentQuestion) ? questions[currentQuestion] : null;
+    return {
+      topic: typeof variant.title === "string" ? variant.title.trim() : null,
+      question: question ?? null,
+      questions: questions.filter((item) => item !== null)
+    };
+  }
+  function installPageStateReceiver() {
+    const pageWindow = window;
+    if (pageWindow.__REDUX_DEVTOOLS_EXTENSION__) return;
+    const publish = (state) => {
+      const question = getQuestionState(state);
+      if (question === void 0) return;
+      window.__NMO_HELPER_STATE__ = question;
+      window.postMessage({ source: MESSAGE_SOURCE, payload: question }, window.location.origin);
+    };
+    pageWindow.__REDUX_DEVTOOLS_EXTENSION__ = {
+      send: (_action, state) => publish(state),
+      connect: () => {
+        let active = true;
+        return {
+          init: publish,
+          send: (_action, state) => publish(state),
+          subscribe: (listener) => {
+            Promise.resolve().then(() => {
+              if (active) listener({ type: "START" });
+            });
+          },
+          unsubscribe: () => {
+            active = false;
+          },
+          error: () => {
+          }
+        };
+      }
+    };
+  }
+
+  // src/patch/unlockPageInteractions.ts
+  var STYLE_ID = "nmo-page-interaction-unlock-style";
+  var INIT_FLAG = "__nmoPageInteractionUnlock";
+  function unlockPageInteractions() {
+    const win = window;
+    if (win[INIT_FLAG]) return;
+    win[INIT_FLAG] = true;
+    injectSelectionStyle();
+    document.addEventListener("contextmenu", stopPageHandler, { capture: true });
+    document.addEventListener("copy", stopPageHandler, { capture: true });
+    document.addEventListener("cut", stopPageHandler, { capture: true });
+    document.addEventListener("paste", stopPageHandler, { capture: true });
+    document.addEventListener("keydown", stopClipboardShortcutHandler, { capture: true });
+    document.addEventListener("keypress", stopClipboardShortcutHandler, { capture: true });
+    document.addEventListener("keyup", stopClipboardShortcutHandler, { capture: true });
+  }
+  function stopPageHandler(event) {
+    if (isInsidePanel(event.target)) return;
+    event.stopImmediatePropagation();
+  }
+  function stopClipboardShortcutHandler(event) {
+    if (isInsidePanel(event.target)) return;
+    if (!isClipboardShortcut(event)) return;
+    event.stopImmediatePropagation();
+  }
+  function isClipboardShortcut(event) {
+    const key = event.key.toLowerCase();
+    return (event.ctrlKey || event.metaKey) && (key === "c" || key === "x" || key === "v" || key === "insert") || event.shiftKey && key === "insert";
+  }
+  function isInsidePanel(target) {
+    return target instanceof Element && !!target.closest("#nmo-panel");
+  }
+  function injectSelectionStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
 		body :not(#nmo-panel):not(#nmo-panel *) {
 			-webkit-user-select: text !important;
 			user-select: text !important;
 			-webkit-touch-callout: default !important;
 		}
-	`,(document.head??document.documentElement).appendChild(n)}d();g();})();
+	`;
+    (document.head ?? document.documentElement).appendChild(style);
+  }
+
+  // src/patch.ts
+  installPageStateReceiver();
+  unlockPageInteractions();
+})();
